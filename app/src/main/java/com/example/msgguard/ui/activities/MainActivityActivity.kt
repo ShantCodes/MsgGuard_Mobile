@@ -380,18 +380,24 @@ class MainActivityActivity : Activity() {
             background = rounded(avatarColor(message.title), 18)
         }, LinearLayout.LayoutParams(dp(44), dp(44)))
         val details = LinearLayout(this@MainActivityActivity).apply { orientation = LinearLayout.VERTICAL }
-        details.addView(LinearLayout(this@MainActivityActivity).apply {
+            details.addView(LinearLayout(this@MainActivityActivity).apply {
             gravity = Gravity.CENTER_VERTICAL
             orientation = LinearLayout.HORIZONTAL
-            addView(label(message.title, 16f, palette.text, Typeface.BOLD), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            addView(label(formatTime(message.receivedAt), 12f, if (message.unread > 0) palette.brand else palette.textSecondary, if (message.unread > 0) Typeface.BOLD else Typeface.NORMAL))
+
+            addView(
+                label(message.title, 16f, palette.text, Typeface.BOLD),
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            )
+
+            addView(
+                createStatusPill(message.isAdvertisement)
+            )
         })
         details.addView(label(message.preview, 14f, if (message.unread > 0) palette.text else palette.textSecondary, if (message.unread > 0) Typeface.BOLD else Typeface.NORMAL).apply {
             maxLines = 2
             setLineSpacing(dp(2).toFloat(), 1f)
             setPadding(0, dp(4), 0, dp(10))
-        })
-        details.addView(createStatusPill(message.isAdvertisement))
+        })        
         addView(details, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(12) })
     }
 
