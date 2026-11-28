@@ -60,6 +60,9 @@ class ConversationActivity : Activity() {
     private var sendInFlight = false
     private var watching = false
     private var renderedRecipient: String? = null
+    private val loadedMessages = mutableListOf<SmsRecord>()
+    private var hasMoreOlderMessages = true
+    private var loadingOlderMessages = false
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var conversationGeneration = 0
     private var contactSearchGeneration = 0
@@ -187,9 +190,20 @@ class ConversationActivity : Activity() {
         }
         transcript.addView(messages, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         transcript.setOnScrollChangeListener { _, _, scrollY, _, _ ->
-            val child = transcript.getChildAt(0) ?: return@setOnScrollChangeListener
-            stickToBottom = scrollY + transcript.height >= child.height - dp(80)
-        }
+    val child = transcript.getChildAt(0) ?: return@setOnScrollChangeListener
+
+    stickToBottom = scrollY + transcript.height >= child.height - dp(80)
+
+    if (
+        scrollY <= dp(100) &&
+        renderedRecipient == recipient &&
+        loadedMessages.isNotEmpty() &&
+        hasMoreOlderMessages &&
+        !loadingOlderMessages
+    ) {
+        loadOlderMessages()
+    }
+}
         root.addView(transcript, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(createComposer(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         setContentView(root)
@@ -239,45 +253,172 @@ class ConversationActivity : Activity() {
         }, LinearLayout.LayoutParams(dp(44), dp(44)))
     }
 
-    private fun refreshMessages() {
-        if (!::messages.isInitialized) return
-        val followTail = stickToBottom
-        val requestedRecipient = recipient
-        val generation = ++conversationGeneration
-        recipientInput.visibility = if (recipient.isBlank()) View.VISIBLE else View.GONE
-        titleView.text = headerTitle()
-        if (requestedRecipient.isBlank()) {
-            renderedRecipient = null
-            messages.removeAllViews()
-            messages.addView(emptyLabel("Add a phone number to start a conversation."))
-            return
-        }
-        val initialLoad = renderedRecipient != requestedRecipient
-        if (initialLoad) {
-            messages.removeAllViews()
-            messages.addView(emptyLabel("Loading messages…"))
-        }
-        uiScope.launch(Dispatchers.IO) {
-            val store = SystemSmsStore(this@ConversationActivity)
-            runCatching { store.markConversationRead(requestedRecipient) }
-            val thread = runCatching { store.loadConversation(requestedRecipient) }.getOrElse { emptyList() }
-            withContext(Dispatchers.Main) {
-                if (isFinishing || isDestroyed || generation != conversationGeneration || recipient != requestedRecipient) return@withContext
-                messages.removeAllViews()
+   private fun refreshMessages() {
+    if (!::messages.isInitialized) return
+
+    val requestedRecipient = recipient
+    val generation = ++conversationGeneration
+
+    recipientInput.visibility = if (recipient.isBlank()) View.VISIBLE else View.GONE
+    titleView.text = headerTitle()
+
+    if (requestedRecipient.isBlank()) {
+        renderedRecipient = null
+        loadedMessages.clear()
+        hasMoreOlderMessages = false
+        loadingOlderMessages = false
+        messages.removeAllViews()
+        messages.addView(emptyLabel("Add a phone number to start a conversation."))
+        return
+    }
+
+    val initialLoad = renderedRecipient != requestedRecipient
+    val followTail = initialLoad || stickToBottom
+
+    if (initialLoad) {
+        loadedMessages.clear()
+        hasMoreOlderMessages = true
+        loadingOlderMessages = false
+        messages.removeAllViews()
+        messages.addView(emptyLabel("Loading messages…"))
+    }
+
+    uiScope.launch(Dispatchers.IO) {
+        val store = SystemSmsStore(this@ConversationActivity)
+
+        runCatching { store.markConversationRead(requestedRecipient) }
+
+        val latest = runCatching {
+            store.loadConversationPage(requestedRecipient, limit = PAGE_SIZE)
+        }.getOrElse { emptyList() }
+
+        withContext(Dispatchers.Main) {
+            if (
+                isFinishing ||
+                isDestroyed ||
+                generation != conversationGeneration ||
+                recipient != requestedRecipient
+            ) return@withContext
+
+            if (initialLoad) {
+                loadedMessages.clear()
+                loadedMessages.addAll(latest)
+                hasMoreOlderMessages = latest.size == PAGE_SIZE
                 renderedRecipient = requestedRecipient
-                val visible = if (thread.size > MAX_VISIBLE_MESSAGES) thread.takeLast(MAX_VISIBLE_MESSAGES) else thread
-                if (thread.size > visible.size) messages.addView(emptyLabel("Showing the latest $MAX_VISIBLE_MESSAGES messages."))
-                if (visible.isEmpty()) messages.addView(emptyLabel("Start the conversation with a message below."))
-                visible.forEach { message ->
-                    messages.addView(messageBubble(message), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                        gravity = if (message.isOutgoing()) Gravity.END else Gravity.START
-                        topMargin = dp(7)
-                    })
+            } else {
+                // Merge new messages without discarding previously loaded history.
+                val existingIds = loadedMessages.mapTo(mutableSetOf()) { it.id }
+
+                latest.filter { it.id !in existingIds }.forEach {
+                    loadedMessages.add(it)
                 }
-                if (followTail) transcript.post { transcript.fullScroll(View.FOCUS_DOWN) }
+
+                loadedMessages.sortWith(
+                    compareBy<SmsRecord> { it.date }.thenBy { it.id }
+                )
+            }
+
+            val previousScrollY = transcript.scrollY
+
+            renderMessages()
+
+            transcript.post {
+                if (followTail) {
+                    transcript.fullScroll(View.FOCUS_DOWN)
+                    stickToBottom = true
+                } else {
+                    transcript.scrollTo(0, previousScrollY)
+                }
             }
         }
     }
+    }
+    private fun loadOlderMessages() {
+    if (
+        loadingOlderMessages ||
+        !hasMoreOlderMessages ||
+        loadedMessages.isEmpty() ||
+        recipient.isBlank()
+    ) return
+
+    loadingOlderMessages = true
+
+    val requestedRecipient = recipient
+    val oldestMessage = loadedMessages.first()
+    val generation = conversationGeneration
+
+    uiScope.launch(Dispatchers.IO) {
+        val older = runCatching {
+            SystemSmsStore(this@ConversationActivity).loadConversationPage(
+                address = requestedRecipient,
+                before = oldestMessage,
+                limit = PAGE_SIZE
+            )
+        }.getOrElse { emptyList() }
+
+        withContext(Dispatchers.Main) {
+            loadingOlderMessages = false
+
+            if (
+                isFinishing ||
+                isDestroyed ||
+                generation != conversationGeneration ||
+                recipient != requestedRecipient
+            ) return@withContext
+
+            if (older.isEmpty()) {
+                hasMoreOlderMessages = false
+                return@withContext
+            }
+
+            val oldScrollY = transcript.scrollY
+            val oldContentHeight = messages.height
+
+            val existingIds = loadedMessages.mapTo(mutableSetOf()) { it.id }
+            val newMessages = older.filter { it.id !in existingIds }
+
+            if (newMessages.isEmpty()) {
+                hasMoreOlderMessages = false
+                return@withContext
+            }
+
+            loadedMessages.addAll(0, newMessages)
+
+            if (older.size < PAGE_SIZE) {
+                hasMoreOlderMessages = false
+            }
+
+            renderMessages()
+
+            // Restore the same visible content after inserting messages above it.
+            transcript.post {
+                val heightDifference = messages.height - oldContentHeight
+                transcript.scrollTo(0, oldScrollY + heightDifference)
+            }
+        }
+    }
+}
+private fun renderMessages() {
+    messages.removeAllViews()
+
+    if (loadedMessages.isEmpty()) {
+        messages.addView(emptyLabel("Start the conversation with a message below."))
+        return
+    }
+
+    loadedMessages.forEach { message ->
+        messages.addView(
+            messageBubble(message),
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = if (message.isOutgoing()) Gravity.END else Gravity.START
+                topMargin = dp(7)
+            }
+        )
+    }
+}
 
     private fun searchContacts(query: String) {
         val generation = ++contactSearchGeneration
@@ -379,6 +520,9 @@ class ConversationActivity : Activity() {
                 if (!removed) {
                     Toast.makeText(this, "MsgGuard needs to be the default SMS app to delete messages.", Toast.LENGTH_LONG).show()
                 } else {
+                    renderedRecipient = null
+                    loadedMessages.clear()
+                    stickToBottom = true
                     refreshMessages()
                 }
             }
@@ -471,7 +615,7 @@ class ConversationActivity : Activity() {
 
     private companion object {
         const val REQUEST_DEFAULT_SMS_ROLE = 101
-        const val MAX_VISIBLE_MESSAGES = 400
+        const val PAGE_SIZE = 30
         const val STATE_ADDRESS = "address_state"
         const val STATE_RECIPIENT = "recipient_state"
         const val STATE_DRAFT = "draft_state"

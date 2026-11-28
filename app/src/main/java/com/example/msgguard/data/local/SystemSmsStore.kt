@@ -69,6 +69,67 @@ class SystemSmsStore(private val context: Context) {
         return messages.asReversed()
     }
 
+    fun loadConversationPage(
+    address: String,
+    before: SmsRecord? = null,
+    limit: Int = 30
+): List<SmsRecord> {
+    if (address.isBlank()) return emptyList()
+
+    val threadId = threadIdFor(address)
+
+    val baseSelection = if (threadId != null) {
+        "${Telephony.Sms.THREAD_ID} = ?"
+    } else {
+        "${Telephony.Sms.ADDRESS} = ?"
+    }
+
+    val baseArgs = (threadId ?: address).toString()
+
+    val selection: String
+    val selectionArgs: Array<String>
+
+    if (before == null) {
+        selection = baseSelection
+        selectionArgs = arrayOf(baseArgs)
+    } else {
+        selection = """
+            $baseSelection AND (
+                ${Telephony.Sms.DATE} < ? OR
+                (${Telephony.Sms.DATE} = ? AND ${Telephony.Sms._ID} < ?)
+            )
+        """.trimIndent()
+
+        selectionArgs = arrayOf(
+            baseArgs,
+            before.date.toString(),
+            before.date.toString(),
+            before.id.toString()
+        )
+    }
+
+    val messages = mutableListOf<SmsRecord>()
+
+    resolver.query(
+        Telephony.Sms.CONTENT_URI,
+        PROJECTION,
+        queryArgs(
+            selection,
+            selectionArgs,
+            "${Telephony.Sms.DATE} DESC, ${Telephony.Sms._ID} DESC",
+            limit
+        ),
+        null
+    )?.use { cursor ->
+        while (cursor.moveToNext()) {
+            messages += cursor.toRecord()
+        }
+    }
+
+    // The query returns newest first; the chat displays oldest first.
+    return messages.asReversed()
+}
+
     fun loadMessage(id: Long): SmsRecord? {
         resolver.query(
             ContentUris.withAppendedId(Telephony.Sms.CONTENT_URI, id),
