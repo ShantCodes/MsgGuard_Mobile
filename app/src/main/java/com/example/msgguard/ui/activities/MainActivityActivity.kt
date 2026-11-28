@@ -376,8 +376,8 @@ class MainActivityActivity : Activity() {
             gravity = Gravity.CENTER
             textSize = 16f
             setTypeface(Typeface.DEFAULT, Typeface.BOLD)
-            setTextColor(statusColor(message.isAdvertisement))
-            background = rounded(statusBackground(message.isAdvertisement), 18)
+            setTextColor(Color.WHITE)
+            background = rounded(avatarColor(message.title), 18)
         }, LinearLayout.LayoutParams(dp(44), dp(44)))
         val details = LinearLayout(this@MainActivityActivity).apply { orientation = LinearLayout.VERTICAL }
         details.addView(LinearLayout(this@MainActivityActivity).apply {
@@ -594,6 +594,25 @@ class MainActivityActivity : Activity() {
         } else {
             DateFormat.getDateInstance(DateFormat.MEDIUM).format(time)
         }
+    }
+
+    private fun avatarColor(name: String): Int {
+        val colors = intArrayOf(
+            Color.rgb(66, 133, 244),   // Blue
+            Color.rgb(234, 67, 53),    // Red
+            Color.rgb(251, 188, 5),    // Yellow
+            Color.rgb(52, 168, 83),    // Green
+            Color.rgb(171, 71, 188),   // Purple
+            Color.rgb(0, 150, 136),    // Teal
+            Color.rgb(239, 108, 0),    // Orange
+            Color.rgb(63, 81, 181),    // Indigo
+            Color.rgb(216, 27, 96),    // Pink
+            Color.rgb(0, 121, 107)     // Dark teal
+        )
+
+        val firstLetter = name.trim().firstOrNull()?.uppercaseChar()?.code ?: 0
+
+        return colors[Math.floorMod(firstLetter, colors.size)]
     }
 
     private fun label(text: String, size: Float, color: Int, style: Int = Typeface.NORMAL) = TextView(this).apply {
