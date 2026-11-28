@@ -411,18 +411,23 @@ class MainActivityActivity : Activity() {
             .show()
     }
 
-    private fun createStatusPill(isAdvertisement: Boolean?): TextView {
-        val (text, color) = when (isAdvertisement) {
-            true -> "Advertisement filtered" to palette.warning
-            false -> "Safe message" to palette.success
-            null -> "SMS conversation" to palette.brand
-        }
-        return label(text, 12f, color, Typeface.BOLD).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(9), dp(5), dp(9), dp(5))
-            background = rounded(statusBackground(isAdvertisement), 12)
-        }
+   private fun createStatusPill(isAdvertisement: Boolean?): TextView {
+    val (text, color) = when (isAdvertisement) {
+        true -> "Ad" to palette.warning
+        false -> "Safe" to palette.success
+        null -> "SMS conversation" to palette.brand
     }
+
+    return label(text, 12f, color, Typeface.BOLD).apply {
+        gravity = Gravity.CENTER
+        setPadding(dp(9), dp(5), dp(9), dp(5))
+        background = rounded(statusBackground(isAdvertisement), 12)
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+    }
+}
 
     private fun createEmptyState(hasAnyMessages: Boolean): View {
         val needsRole = !isDefaultSmsApp()
