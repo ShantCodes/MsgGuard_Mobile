@@ -479,7 +479,7 @@ private inner class MessageAdapter :
             val row = holder.itemView as LinearLayout
             row.gravity = Gravity.CENTER_VERTICAL
             val bubbleParams = bubble.layoutParams as LinearLayout.LayoutParams
-            bubbleParams.gravity = if (outgoing) Gravity.END else Gravity.START
+            bubbleParams.gravity = if (outgoing) Gravity.RIGHT else Gravity.LEFT
             bubble.layoutParams = bubbleParams
             row.requestLayout()
             holder.itemView.setOnLongClickListener {
