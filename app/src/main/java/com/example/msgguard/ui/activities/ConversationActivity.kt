@@ -199,9 +199,6 @@ class ConversationActivity : Activity() {
             adapter = messageAdapter
             clipToPadding = false
             setPadding(0, dp(18), dp(4), dp(10))
-            isVerticalScrollBarEnabled = true
-            isScrollbarFadingEnabled = false
-            scrollBarStyle = View.SCROLLBARS_INSIDE_INSET
             itemAnimator = null
             addOnScrollListener(object : RecyclerView.OnScrollListener() {
                 override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
