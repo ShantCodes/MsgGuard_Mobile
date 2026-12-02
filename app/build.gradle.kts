@@ -45,6 +45,7 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.6.1")
     implementation("com.google.android.material:material:1.11.0")
     implementation("androidx.constraintlayout:constraintlayout:2.1.4")
+    implementation("androidx.recyclerview:recyclerview:1.3.2")
 
     // The bundled model uses ONNX IR v10 and opset 22, which require a newer runtime.
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
