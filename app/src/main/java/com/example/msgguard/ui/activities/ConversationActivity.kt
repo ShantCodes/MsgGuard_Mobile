@@ -477,10 +477,9 @@ private inner class MessageAdapter :
                 else if (outgoing) Color.parseColor("#DDEBFF") else colors.muted
             )
             val row = holder.itemView as LinearLayout
-            row.gravity = Gravity.CENTER_VERTICAL
-            val bubbleParams = bubble.layoutParams as LinearLayout.LayoutParams
-            bubbleParams.gravity = if (outgoing) Gravity.RIGHT else Gravity.LEFT
-            bubble.layoutParams = bubbleParams
+            // The row is horizontal, so its gravity positions the bubble horizontally.
+            // Use absolute LEFT/RIGHT so the result is consistent in RTL and LTR locales.
+            row.gravity = Gravity.CENTER_VERTICAL or if (outgoing) Gravity.RIGHT else Gravity.LEFT
             row.requestLayout()
             holder.itemView.setOnLongClickListener {
                 showMessageActions(message)
