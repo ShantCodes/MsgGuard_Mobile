@@ -57,6 +57,7 @@ class MainActivityActivity : Activity() {
 
     private var watching = false
     private var inboxLoadInFlight = false
+    private var inboxRefreshPending = false
 
     private var currentPage = 0
     private val pageSize = 30
@@ -64,12 +65,7 @@ class MainActivityActivity : Activity() {
 
     private var cachedInbox: List<InboxItem>? = null
 
-    private val refreshRunnable = Runnable {
-        cachedInbox = null
-        currentPage = 0
-        hasMoreInbox = true
-        loadInboxIfNeeded()
-    }
+    private val refreshRunnable = Runnable { refreshInbox() }
 
     private var selectedFilter = MessageFilter.ALL
     private lateinit var palette: Palette
@@ -120,7 +116,7 @@ class MainActivityActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        renderInbox()
+        refreshInbox()
         if (!isDefaultSmsApp()) {
             maybeRequestDefaultRole()
             return
@@ -151,9 +147,23 @@ class MainActivityActivity : Activity() {
     }
 
     private fun scheduleRefresh() {
-        if (isFinishing) return
+        if (isFinishing || isDestroyed) return
         mainHandler.removeCallbacks(refreshRunnable)
         mainHandler.postDelayed(refreshRunnable, 350)
+    }
+
+    private fun refreshInbox() {
+        if (isFinishing || isDestroyed) return
+        cachedInbox = null
+        currentPage = 0
+        hasMoreInbox = true
+
+        if (inboxLoadInFlight) {
+            inboxRefreshPending = true
+            return
+        }
+
+        renderInbox()
     }
 
     private fun handleExternalIntent(intent: Intent?) {
@@ -255,6 +265,12 @@ class MainActivityActivity : Activity() {
             withContext(Dispatchers.Main) {
                 inboxLoadInFlight = false
                 if (isFinishing || isDestroyed) return@withContext
+
+                if (inboxRefreshPending) {
+                    inboxRefreshPending = false
+                    refreshInbox()
+                    return@withContext
+                }
 
                 val currentList = cachedInbox ?: emptyList()
 
@@ -675,11 +691,11 @@ class MainActivityActivity : Activity() {
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Advertisement") { _, _ ->
                 SmsHistoryStore(this).setManualClassification(message.address, true)
-                renderInbox()
+                refreshInbox()
             }
             .setNeutralButton("Safe") { _, _ ->
                 SmsHistoryStore(this).setManualClassification(message.address, false)
-                renderInbox()
+                refreshInbox()
             }
             .show()
     }
