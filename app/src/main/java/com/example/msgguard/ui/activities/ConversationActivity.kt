@@ -419,7 +419,7 @@ private inner class MessageAdapter :
             if (messages.isEmpty()) notifyItemChanged(0)
         }
 
-        fun submitMessages(newMessages: List<SmsRecord>) {
+        fun submitMessages(newMessages: List<SmsRecord>, onCommitted: (() -> Unit)? = null) {
             val oldMessages = messages
             val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
                 override fun getOldListSize(): Int = maxOf(1, oldMessages.size)
@@ -439,6 +439,7 @@ private inner class MessageAdapter :
             })
             messages = newMessages.toList()
             diff.dispatchUpdatesTo(this)
+            if (onCommitted != null) transcript.post { onCommitted() }
         }
 
         override fun getItemCount(): Int = maxOf(1, messages.size)
