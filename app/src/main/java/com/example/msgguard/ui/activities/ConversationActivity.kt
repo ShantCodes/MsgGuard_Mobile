@@ -472,7 +472,7 @@ private inner class MessageAdapter :
             }
         }
 
-        inner class MessageViewHolder(
+        class MessageViewHolder(
             itemView: View,
             val bubble: LinearLayout?,
             val body: TextView?,
@@ -677,6 +677,8 @@ private inner class MessageAdapter :
     private companion object {
         const val REQUEST_DEFAULT_SMS_ROLE = 101
         const val PAGE_SIZE = 30
+        const val VIEW_TYPE_EMPTY = 0
+        const val VIEW_TYPE_MESSAGE = 1
         const val STATE_ADDRESS = "address_state"
         const val STATE_RECIPIENT = "recipient_state"
         const val STATE_DRAFT = "draft_state"
