@@ -212,7 +212,6 @@ class ConversationActivity : Activity() {
             isVerticalScrollBarEnabled = true
             isScrollbarFadingEnabled = false
             scrollBarStyle = View.SCROLLBARS_INSIDE_INSET
-            verticalScrollbarPosition = View.SCROLLBAR_POSITION_RIGHT
             itemAnimator = null
             addOnScrollListener(object : RecyclerView.OnScrollListener() {
                 override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
