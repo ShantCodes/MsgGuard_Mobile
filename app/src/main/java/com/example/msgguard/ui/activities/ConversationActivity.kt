@@ -24,8 +24,11 @@ import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
+import androidx.recyclerview.widget.DiffUtil
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.ListAdapter
+import androidx.recyclerview.widget.RecyclerView
 import android.widget.Toast
 import com.example.msgguard.data.local.ContactDirectory
 import com.example.msgguard.data.local.ContactEntry
@@ -51,8 +54,9 @@ import kotlinx.coroutines.withContext
 class ConversationActivity : Activity() {
     private var recipient: String = ""
     private lateinit var titleView: TextView
-    private lateinit var messages: LinearLayout
-    private lateinit var transcript: ScrollView
+    private lateinit var transcript: RecyclerView
+    private lateinit var layoutManager: LinearLayoutManager
+    private lateinit var messageAdapter: MessageAdapter
     private lateinit var recipientInput: EditText
     private lateinit var contactResults: LinearLayout
     private lateinit var composer: EditText
@@ -146,7 +150,7 @@ class ConversationActivity : Activity() {
     private fun showCurrentThread() {
         ActiveThread.address = recipient.takeIf { it.isNotBlank() }
         if (recipient.isNotBlank()) SmsNotifier(this).cancel(recipient)
-        if (::messages.isInitialized) refreshMessages()
+        if (::messageAdapter.isInitialized) refreshMessages()
     }
 
     private fun scheduleRefresh() {
@@ -183,27 +187,25 @@ class ConversationActivity : Activity() {
             override fun onTextChanged(value: CharSequence?, start: Int, before: Int, count: Int) = Unit
             override fun afterTextChanged(value: Editable?) = searchContacts(value?.toString().orEmpty())
         })
-        transcript = ScrollView(this).apply { isFillViewport = true }
-        messages = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        layoutManager = LinearLayoutManager(this).apply { stackFromEnd = true }
+        messageAdapter = MessageAdapter()
+        transcript = RecyclerView(this).apply {
+            layoutManager = this@ConversationActivity.layoutManager
+            adapter = messageAdapter
+            clipToPadding = false
             setPadding(0, dp(18), 0, dp(10))
+            itemAnimator = null
+            addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                    stickToBottom = !recyclerView.canScrollVertically(1)
+                    val firstVisible = this@ConversationActivity.layoutManager.findFirstVisibleItemPosition()
+                    if (dy < 0 && firstVisible in 0..2 &&
+                        renderedRecipient == recipient && loadedMessages.isNotEmpty() &&
+                        hasMoreOlderMessages && !loadingOlderMessages
+                    ) loadOlderMessages()
+                }
+            })
         }
-        transcript.addView(messages, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        transcript.setOnScrollChangeListener { _, _, scrollY, _, _ ->
-    val child = transcript.getChildAt(0) ?: return@setOnScrollChangeListener
-
-    stickToBottom = scrollY + transcript.height >= child.height - dp(80)
-
-    if (
-        scrollY <= dp(100) &&
-        renderedRecipient == recipient &&
-        loadedMessages.isNotEmpty() &&
-        hasMoreOlderMessages &&
-        !loadingOlderMessages
-    ) {
-        loadOlderMessages()
-    }
-}
         root.addView(transcript, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(createComposer(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         setContentView(root)
@@ -254,7 +256,7 @@ class ConversationActivity : Activity() {
     }
 
    private fun refreshMessages() {
-    if (!::messages.isInitialized) return
+    if (!::messageAdapter.isInitialized) return
 
     val requestedRecipient = recipient
     val generation = ++conversationGeneration
@@ -267,8 +269,8 @@ class ConversationActivity : Activity() {
         loadedMessages.clear()
         hasMoreOlderMessages = false
         loadingOlderMessages = false
-        messages.removeAllViews()
-        messages.addView(emptyLabel("Add a phone number to start a conversation."))
+        messageAdapter.setEmptyText("Add a phone number to start a conversation.")
+        messageAdapter.submitList(emptyList())
         return
     }
 
@@ -279,8 +281,8 @@ class ConversationActivity : Activity() {
         loadedMessages.clear()
         hasMoreOlderMessages = true
         loadingOlderMessages = false
-        messages.removeAllViews()
-        messages.addView(emptyLabel("Loading messages…"))
+        messageAdapter.setEmptyText("Loading messages…")
+        messageAdapter.submitList(emptyList())
     }
 
     uiScope.launch(Dispatchers.IO) {
@@ -318,16 +320,11 @@ class ConversationActivity : Activity() {
                 )
             }
 
-            val previousScrollY = transcript.scrollY
-
-            renderMessages()
-
-            transcript.post {
-                if (followTail) {
-                    transcript.fullScroll(View.FOCUS_DOWN)
+            messageAdapter.setEmptyText("Start the conversation with a message below.")
+            messageAdapter.submitList(loadedMessages.toList()) {
+                if (followTail && loadedMessages.isNotEmpty()) {
+                    transcript.scrollToPosition(messageAdapter.itemCount - 1)
                     stickToBottom = true
-                } else {
-                    transcript.scrollTo(0, previousScrollY)
                 }
             }
         }
@@ -371,54 +368,114 @@ class ConversationActivity : Activity() {
                 return@withContext
             }
 
-            val oldScrollY = transcript.scrollY
-            val oldContentHeight = messages.height
+            val firstVisible = layoutManager.findFirstVisibleItemPosition()
+            val firstView = layoutManager.findViewByPosition(firstVisible)
+            val topOffset = firstView?.top ?: 0
 
             val existingIds = loadedMessages.mapTo(mutableSetOf()) { it.id }
             val newMessages = older.filter { it.id !in existingIds }
-
             if (newMessages.isEmpty()) {
                 hasMoreOlderMessages = false
                 return@withContext
             }
 
             loadedMessages.addAll(0, newMessages)
+            if (older.size < PAGE_SIZE) hasMoreOlderMessages = false
 
-            if (older.size < PAGE_SIZE) {
-                hasMoreOlderMessages = false
-            }
-
-            renderMessages()
-
-            // Restore the same visible content after inserting messages above it.
-            transcript.post {
-                val heightDifference = messages.height - oldContentHeight
-                transcript.scrollTo(0, oldScrollY + heightDifference)
+            messageAdapter.submitList(loadedMessages.toList()) {
+                val restoredPosition = if (firstVisible == RecyclerView.NO_POSITION) newMessages.size
+                    else firstVisible + newMessages.size
+                layoutManager.scrollToPositionWithOffset(restoredPosition, topOffset)
             }
         }
     }
 }
-private fun renderMessages() {
-    messages.removeAllViews()
+private inner class MessageAdapter :
+        ListAdapter<SmsRecord, MessageAdapter.MessageViewHolder>(DIFF_CALLBACK) {
 
-    if (loadedMessages.isEmpty()) {
-        messages.addView(emptyLabel("Start the conversation with a message below."))
-        return
-    }
+        private var emptyText = "Start the conversation with a message below."
 
-    loadedMessages.forEach { message ->
-        messages.addView(
-            messageBubble(message),
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply {
-                gravity = if (message.isOutgoing()) Gravity.END else Gravity.START
-                topMargin = dp(7)
+        fun setEmptyText(value: String) { emptyText = value }
+
+        override fun getItemCount(): Int = if (currentList.isEmpty()) 1 else currentList.size
+
+        override fun getItemViewType(position: Int): Int =
+            if (currentList.isEmpty()) VIEW_TYPE_EMPTY else VIEW_TYPE_MESSAGE
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): MessageViewHolder {
+            if (viewType == VIEW_TYPE_EMPTY) {
+                return MessageViewHolder(emptyLabel(emptyText), null, null, null)
             }
-        )
+
+            val row = LinearLayout(this@ConversationActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(7), 0, 0)
+            }
+            val bubble = LinearLayout(this@ConversationActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), dp(10), dp(14), dp(8))
+            }
+            val body = TextView(this@ConversationActivity).apply { textSize = 16f }
+            val time = TextView(this@ConversationActivity).apply {
+                textSize = 11f
+                gravity = Gravity.END
+                setPadding(0, dp(4), 0, 0)
+            }
+            bubble.addView(body)
+            bubble.addView(time)
+            row.addView(bubble, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+            return MessageViewHolder(row, bubble, body, time)
+        }
+
+        override fun onBindViewHolder(holder: MessageViewHolder, position: Int) {
+            if (getItemViewType(position) == VIEW_TYPE_EMPTY) {
+                (holder.itemView as TextView).text = emptyText
+                return
+            }
+            val message = getItem(position)
+            val outgoing = message.isOutgoing()
+            val bubble = holder.bubble ?: return
+            val body = holder.body ?: return
+            val time = holder.time ?: return
+            val bubbleMax = (resources.displayMetrics.widthPixels * 0.74f).toInt()
+
+            bubble.background = rounded(if (outgoing) colors.brand else colors.surfaceVariant, 18)
+            body.text = message.body
+            body.maxWidth = bubbleMax
+            body.setTextColor(if (outgoing) Color.WHITE else colors.text)
+            time.text = caption(message)
+            time.maxWidth = bubbleMax
+            time.setTextColor(
+                if (message.type == Telephony.Sms.MESSAGE_TYPE_FAILED) Color.parseColor("#FFD18C")
+                else if (outgoing) Color.parseColor("#DDEBFF") else colors.muted
+            )
+            (bubble.layoutParams as LinearLayout.LayoutParams).gravity =
+                if (outgoing) Gravity.END else Gravity.START
+            holder.itemView.setOnLongClickListener {
+                showMessageActions(message)
+                true
+            }
+        }
+
+        inner class MessageViewHolder(
+            itemView: View,
+            val bubble: LinearLayout?,
+            val body: TextView?,
+            val time: TextView?
+        ) : RecyclerView.ViewHolder(itemView)
+
+        companion object {
+            private const val VIEW_TYPE_EMPTY = 0
+            private const val VIEW_TYPE_MESSAGE = 1
+            val DIFF_CALLBACK = object : DiffUtil.ItemCallback<SmsRecord>() {
+                override fun areItemsTheSame(oldItem: SmsRecord, newItem: SmsRecord) = oldItem.id == newItem.id
+                override fun areContentsTheSame(oldItem: SmsRecord, newItem: SmsRecord) = oldItem == newItem
+            }
+        }
     }
-}
 
     private fun searchContacts(query: String) {
         val generation = ++contactSearchGeneration
