@@ -50,6 +50,14 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private val SMS_RECORD_DIFF_CALLBACK = object : DiffUtil.ItemCallback<SmsRecord>() {
+    override fun areItemsTheSame(oldItem: SmsRecord, newItem: SmsRecord): Boolean =
+        oldItem.id == newItem.id
+
+    override fun areContentsTheSame(oldItem: SmsRecord, newItem: SmsRecord): Boolean =
+        oldItem == newItem
+}
+
 /** Thread detail and compose screen, styled to match the MsgGuard inbox. */
 class ConversationActivity : Activity() {
     private var recipient: String = ""
@@ -391,11 +399,15 @@ class ConversationActivity : Activity() {
     }
 }
 private inner class MessageAdapter :
-        ListAdapter<SmsRecord, MessageAdapter.MessageViewHolder>(DIFF_CALLBACK) {
+        ListAdapter<SmsRecord, MessageAdapter.MessageViewHolder>(SMS_RECORD_DIFF_CALLBACK) {
 
         private var emptyText = "Start the conversation with a message below."
 
-        fun setEmptyText(value: String) { emptyText = value }
+        fun setEmptyText(value: String) {
+            if (emptyText == value) return
+            emptyText = value
+            if (currentList.isEmpty()) notifyItemChanged(0)
+        }
 
         override fun getItemCount(): Int = if (currentList.isEmpty()) 1 else currentList.size
 
@@ -467,14 +479,6 @@ private inner class MessageAdapter :
             val time: TextView?
         ) : RecyclerView.ViewHolder(itemView)
 
-        companion object {
-            private const val VIEW_TYPE_EMPTY = 0
-            private const val VIEW_TYPE_MESSAGE = 1
-            val DIFF_CALLBACK = object : DiffUtil.ItemCallback<SmsRecord>() {
-                override fun areItemsTheSame(oldItem: SmsRecord, newItem: SmsRecord) = oldItem.id == newItem.id
-                override fun areContentsTheSame(oldItem: SmsRecord, newItem: SmsRecord) = oldItem == newItem
-            }
-        }
     }
 
     private fun searchContacts(query: String) {
