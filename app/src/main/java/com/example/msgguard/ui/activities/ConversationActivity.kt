@@ -27,7 +27,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import android.widget.Toast
 import com.example.msgguard.data.local.ContactDirectory
@@ -288,7 +287,7 @@ class ConversationActivity : Activity() {
         hasMoreOlderMessages = false
         loadingOlderMessages = false
         messageAdapter.setEmptyText("Add a phone number to start a conversation.")
-        messageAdapter.submitList(emptyList())
+        messageAdapter.submitMessages(emptyList())
         return
     }
 
@@ -300,7 +299,7 @@ class ConversationActivity : Activity() {
         hasMoreOlderMessages = true
         loadingOlderMessages = false
         messageAdapter.setEmptyText("Loading messages…")
-        messageAdapter.submitList(emptyList())
+        messageAdapter.submitMessages(emptyList())
     }
 
     uiScope.launch(Dispatchers.IO) {
@@ -339,7 +338,7 @@ class ConversationActivity : Activity() {
             }
 
             messageAdapter.setEmptyText("Start the conversation with a message below.")
-            messageAdapter.submitList(loadedMessages.toList()) {
+            messageAdapter.submitMessages(loadedMessages.toList()) {
                 if (followTail && loadedMessages.isNotEmpty()) {
                     transcript.scrollToPosition(messageAdapter.itemCount - 1)
                     stickToBottom = true
@@ -400,7 +399,7 @@ class ConversationActivity : Activity() {
             loadedMessages.addAll(0, newMessages)
             if (older.size < PAGE_SIZE) hasMoreOlderMessages = false
 
-            messageAdapter.submitList(loadedMessages.toList()) {
+            messageAdapter.submitMessages(loadedMessages.toList()) {
                 val restoredPosition = if (firstVisible == RecyclerView.NO_POSITION) newMessages.size
                     else firstVisible + newMessages.size
                 layoutManager.scrollToPositionWithOffset(restoredPosition, topOffset)
@@ -409,20 +408,43 @@ class ConversationActivity : Activity() {
     }
 }
 private inner class MessageAdapter :
-        ListAdapter<SmsRecord, MessageViewHolder>(SMS_RECORD_DIFF_CALLBACK) {
+        RecyclerView.Adapter<MessageViewHolder>() {
 
+        private var messages: List<SmsRecord> = emptyList()
         private var emptyText = "Start the conversation with a message below."
 
         fun setEmptyText(value: String) {
             if (emptyText == value) return
             emptyText = value
-            if (currentList.isEmpty()) notifyItemChanged(0)
+            if (messages.isEmpty()) notifyItemChanged(0)
         }
 
-        override fun getItemCount(): Int = if (currentList.isEmpty()) 1 else currentList.size
+        fun submitMessages(newMessages: List<SmsRecord>) {
+            val oldMessages = messages
+            val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
+                override fun getOldListSize(): Int = maxOf(1, oldMessages.size)
+                override fun getNewListSize(): Int = maxOf(1, newMessages.size)
+
+                override fun areItemsTheSame(oldPosition: Int, newPosition: Int): Boolean {
+                    if (oldMessages.isEmpty() || newMessages.isEmpty()) {
+                        return oldMessages.isEmpty() && newMessages.isEmpty()
+                    }
+                    return oldMessages[oldPosition].id == newMessages[newPosition].id
+                }
+
+                override fun areContentsTheSame(oldPosition: Int, newPosition: Int): Boolean {
+                    if (oldMessages.isEmpty() || newMessages.isEmpty()) return true
+                    return oldMessages[oldPosition] == newMessages[newPosition]
+                }
+            })
+            messages = newMessages.toList()
+            diff.dispatchUpdatesTo(this)
+        }
+
+        override fun getItemCount(): Int = maxOf(1, messages.size)
 
         override fun getItemViewType(position: Int): Int =
-            if (currentList.isEmpty()) VIEW_TYPE_EMPTY else VIEW_TYPE_MESSAGE
+            if (messages.isEmpty()) VIEW_TYPE_EMPTY else VIEW_TYPE_MESSAGE
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): MessageViewHolder {
             if (viewType == VIEW_TYPE_EMPTY) {
@@ -457,11 +479,12 @@ private inner class MessageAdapter :
         }
 
         override fun onBindViewHolder(holder: MessageViewHolder, position: Int) {
-            if (getItemViewType(position) == VIEW_TYPE_EMPTY) {
+            if (messages.isEmpty()) {
                 (holder.itemView as TextView).text = emptyText
                 return
             }
-            val message = getItem(position)
+
+            val message = messages[position]
             val outgoing = message.isOutgoing()
             val bubble = holder.bubble ?: return
             val body = holder.body ?: return
@@ -489,7 +512,6 @@ private inner class MessageAdapter :
                 true
             }
         }
-
     }
 
     private fun searchContacts(query: String) {
