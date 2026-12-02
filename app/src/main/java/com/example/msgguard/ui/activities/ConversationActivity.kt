@@ -58,6 +58,13 @@ private val SMS_RECORD_DIFF_CALLBACK = object : DiffUtil.ItemCallback<SmsRecord>
         oldItem == newItem
 }
 
+private class MessageViewHolder(
+    itemView: View,
+    val bubble: LinearLayout?,
+    val body: TextView?,
+    val time: TextView?
+) : RecyclerView.ViewHolder(itemView)
+
 /** Thread detail and compose screen, styled to match the MsgGuard inbox. */
 class ConversationActivity : Activity() {
     private var recipient: String = ""
@@ -399,7 +406,7 @@ class ConversationActivity : Activity() {
     }
 }
 private inner class MessageAdapter :
-        ListAdapter<SmsRecord, MessageAdapter.MessageViewHolder>(SMS_RECORD_DIFF_CALLBACK) {
+        ListAdapter<SmsRecord, MessageViewHolder>(SMS_RECORD_DIFF_CALLBACK) {
 
         private var emptyText = "Start the conversation with a message below."
 
@@ -471,13 +478,6 @@ private inner class MessageAdapter :
                 true
             }
         }
-
-        class MessageViewHolder(
-            itemView: View,
-            val bubble: LinearLayout?,
-            val body: TextView?,
-            val time: TextView?
-        ) : RecyclerView.ViewHolder(itemView)
 
     }
 
