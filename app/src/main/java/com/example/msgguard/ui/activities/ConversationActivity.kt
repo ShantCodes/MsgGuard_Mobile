@@ -208,7 +208,11 @@ class ConversationActivity : Activity() {
             layoutManager = this@ConversationActivity.layoutManager
             adapter = messageAdapter
             clipToPadding = false
-            setPadding(0, dp(18), 0, dp(10))
+            setPadding(0, dp(18), dp(4), dp(10))
+            isVerticalScrollBarEnabled = true
+            isScrollbarFadingEnabled = false
+            scrollBarStyle = View.SCROLLBARS_INSIDE_INSET
+            verticalScrollbarPosition = View.SCROLLBAR_POSITION_RIGHT
             itemAnimator = null
             addOnScrollListener(object : RecyclerView.OnScrollListener() {
                 override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
@@ -430,6 +434,10 @@ private inner class MessageAdapter :
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(0, dp(7), 0, 0)
+                layoutParams = RecyclerView.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
             }
             val bubble = LinearLayout(this@ConversationActivity).apply {
                 orientation = LinearLayout.VERTICAL
@@ -471,8 +479,12 @@ private inner class MessageAdapter :
                 if (message.type == Telephony.Sms.MESSAGE_TYPE_FAILED) Color.parseColor("#FFD18C")
                 else if (outgoing) Color.parseColor("#DDEBFF") else colors.muted
             )
-            (bubble.layoutParams as LinearLayout.LayoutParams).gravity =
-                if (outgoing) Gravity.END else Gravity.START
+            val row = holder.itemView as LinearLayout
+            row.gravity = Gravity.CENTER_VERTICAL
+            val bubbleParams = bubble.layoutParams as LinearLayout.LayoutParams
+            bubbleParams.gravity = if (outgoing) Gravity.END else Gravity.START
+            bubble.layoutParams = bubbleParams
+            row.requestLayout()
             holder.itemView.setOnLongClickListener {
                 showMessageActions(message)
                 true
