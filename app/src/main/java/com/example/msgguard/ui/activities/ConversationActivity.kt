@@ -25,7 +25,6 @@ import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import android.widget.Toast
@@ -48,14 +47,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-private val SMS_RECORD_DIFF_CALLBACK = object : DiffUtil.ItemCallback<SmsRecord>() {
-    override fun areItemsTheSame(oldItem: SmsRecord, newItem: SmsRecord): Boolean =
-        oldItem.id == newItem.id
-
-    override fun areContentsTheSame(oldItem: SmsRecord, newItem: SmsRecord): Boolean =
-        oldItem == newItem
-}
 
 private class MessageViewHolder(
     itemView: View,
@@ -420,25 +411,11 @@ private inner class MessageAdapter :
         }
 
         fun submitMessages(newMessages: List<SmsRecord>, onCommitted: (() -> Unit)? = null) {
-            val oldMessages = messages
-            val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
-                override fun getOldListSize(): Int = maxOf(1, oldMessages.size)
-                override fun getNewListSize(): Int = maxOf(1, newMessages.size)
-
-                override fun areItemsTheSame(oldPosition: Int, newPosition: Int): Boolean {
-                    if (oldMessages.isEmpty() || newMessages.isEmpty()) {
-                        return oldMessages.isEmpty() && newMessages.isEmpty()
-                    }
-                    return oldMessages[oldPosition].id == newMessages[newPosition].id
-                }
-
-                override fun areContentsTheSame(oldPosition: Int, newPosition: Int): Boolean {
-                    if (oldMessages.isEmpty() || newMessages.isEmpty()) return true
-                    return oldMessages[oldPosition] == newMessages[newPosition]
-                }
-            })
+            // This adapter exposes a synthetic row while empty. DiffUtil cannot safely
+            // model that row as a real item, so use a full refresh to avoid RecyclerView
+            // position inconsistencies when switching between the empty and populated states.
             messages = newMessages.toList()
-            diff.dispatchUpdatesTo(this)
+            notifyDataSetChanged()
             if (onCommitted != null) transcript.post { onCommitted() }
         }
 
