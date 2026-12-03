@@ -63,7 +63,7 @@ object SmsReactionStore {
         // This is the legacy SMS wording used by iPhone-to-SMS Tapbacks.
         // An iPhone may still display it as ordinary text; SMS has no native reaction payload.
         val fallback = "$verb “${message.body}”"
-        return SmsGateway(context.applicationContext).send(destination, fallback).onSuccess {
+        return SmsGateway(context.applicationContext).sendTransient(destination, fallback).onSuccess {
             setReaction(context, message.id, emoji)
         }
     }
