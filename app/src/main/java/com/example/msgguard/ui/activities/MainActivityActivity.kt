@@ -606,7 +606,6 @@ class MainActivityActivity : Activity() {
                 )
             ).apply {
                 cornerRadius = dp(22).toFloat()
-                setStroke(dp(1), if (palette.dark) Color.argb(105, 255, 255, 255) else Color.argb(190, 255, 255, 255))
             }
             elevation = dp(16).toFloat()
             setPadding(dp(8), dp(6), dp(8), dp(6))
@@ -647,13 +646,6 @@ class MainActivityActivity : Activity() {
                             addView(focusAction("‹  Back") { showSubmenu(null) }.apply {
                                 textSize = 13f
                                 setTextColor(palette.textSecondary)
-                            })
-                            addView(label(
-                                if (kind == "classify") "Classify conversation" else "More options",
-                                12f, palette.textSecondary, Typeface.BOLD
-                            ).apply {
-                                gravity = Gravity.CENTER
-                                setPadding(dp(12), dp(2), dp(12), dp(6))
                             })
                             if (kind == "classify") {
                                 addView(focusAction("Advertisement") {
@@ -703,17 +695,11 @@ class MainActivityActivity : Activity() {
 
             showSubmenu(null)
         }
-        toolbar.measure(
-            View.MeasureSpec.makeMeasureSpec(overlayLayer.width, View.MeasureSpec.AT_MOST),
-            View.MeasureSpec.makeMeasureSpec(overlayLayer.height, View.MeasureSpec.AT_MOST)
-        )
-        val toolbarLeft = ((sourceX + anchor.width / 2f - toolbar.measuredWidth / 2f).toInt())
-            .coerceIn(dp(8), (overlayLayer.width - toolbar.measuredWidth - dp(8)).coerceAtLeast(dp(8)))
         overlayLayer.addView(toolbar, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply {
-            leftMargin = toolbarLeft
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             topMargin = (targetCenterY + anchor.height / 2f + dp(14)).toInt()
         })
 
