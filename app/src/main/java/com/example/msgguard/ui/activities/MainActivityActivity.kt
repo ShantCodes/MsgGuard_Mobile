@@ -592,6 +592,7 @@ class MainActivityActivity : Activity() {
         moreMenuExpanded = false
         lateinit var toolbar: LinearLayout
         toolbar = LinearLayout(this).apply {
+            val menuContainer = this
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             background = GradientDrawable(
@@ -615,7 +616,7 @@ class MainActivityActivity : Activity() {
                     duration = 360
                     interpolator = DecelerateInterpolator(1.25f)
                 }
-                TransitionManager.beginDelayedTransition(toolbar, transition)
+                TransitionManager.beginDelayedTransition(menuContainer, transition)
                 change()
             }
 
@@ -625,7 +626,7 @@ class MainActivityActivity : Activity() {
                 animateMenuChange {
                     expandedMenu = kind
                     moreMenuExpanded = kind == "more"
-                    toolbar.removeAllViews()
+                    menuContainer.removeAllViews()
 
                     if (kind == null) {
                         val primary = LinearLayout(this@MainActivityActivity).apply {
@@ -638,7 +639,7 @@ class MainActivityActivity : Activity() {
                             })
                             addView(focusAction("More  ⋯") { showSubmenu("more") })
                         }
-                        toolbar.addView(primary)
+                        menuContainer.addView(primary)
                     } else {
                         val submenu = LinearLayout(this@MainActivityActivity).apply {
                             orientation = LinearLayout.VERTICAL
@@ -687,7 +688,7 @@ class MainActivityActivity : Activity() {
                                 })
                             }
                         }
-                        toolbar.addView(submenu)
+                        menuContainer.addView(submenu)
                         submenu.alpha = 0f
                         submenu.translationY = dp(7).toFloat()
                         submenu.animate()
