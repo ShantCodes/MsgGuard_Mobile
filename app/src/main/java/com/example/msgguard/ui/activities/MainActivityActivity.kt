@@ -279,7 +279,7 @@ class MainActivityActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
         ))
-        overlayLayer = FrameLayout(this).apply { visibility = View.GONE }
+        overlayLayer = FrameLayout(this).apply { visibility = View.INVISIBLE }
         screen.addView(overlayLayer, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
@@ -658,7 +658,7 @@ class MainActivityActivity : Activity() {
         overlayLayer.animate().cancel()
         overlayLayer.alpha = 1f
         overlayLayer.removeAllViews()
-        overlayLayer.visibility = View.GONE
+        overlayLayer.visibility = View.INVISIBLE
     }
 
     private fun confirmDeleteThread(message: InboxItem) {
