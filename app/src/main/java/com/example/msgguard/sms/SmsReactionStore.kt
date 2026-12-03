@@ -12,7 +12,7 @@ import com.example.msgguard.data.local.SystemSmsStore
 object SmsReactionStore {
     private const val PREFERENCES = "sms_reactions"
     private val reactionPattern = Regex(
-        """^(Liked|Loved|Disliked|Laughed at|Emphasized|Questioned)\\s+["“](.*)["”]$""",
+        """^(Liked|Loved|Disliked|Laughed at|Emphasized|Questioned)\s+["“](.*)["”]$""",
         setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
     )
 
