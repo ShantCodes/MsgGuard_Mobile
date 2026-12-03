@@ -75,8 +75,6 @@ class ConversationActivity : Activity() {
     private var selectedAnchor: View? = null
     private var focusStartX = 0f
     private var focusStartY = 0f
-    private var focusStartScaleX = 1f
-    private var focusStartScaleY = 1f
     private lateinit var transcript: RecyclerView
     private lateinit var layoutManager: LinearLayoutManager
     private lateinit var messageAdapter: MessageAdapter
@@ -635,7 +633,7 @@ private inner class MessageAdapter :
     }
 
     private fun showMessageActions(message: SmsRecord, anchor: View) {
-        if (selectedMessage != null) clearMessageSelection()
+        if (selectedMessage != null) finishMessageFocus()
 
         selectedMessage = message
         selectedAnchor = anchor
@@ -682,7 +680,7 @@ private inner class MessageAdapter :
 
         // Keep the selected message centered while the background dims around it.
         val availableWidth = (overlayLayer.width - dp(48)).coerceAtLeast(dp(120))
-        val targetWidth = minOf(anchor.width, availableWidth)
+        val targetWidth = minOf((anchor.width * 1.06f).toInt(), availableWidth)
         val targetHeight = (anchor.height * targetWidth.toFloat() / anchor.width).toInt()
         val targetScaleX = targetWidth.toFloat() / anchor.width
         val targetScaleY = targetHeight.toFloat() / anchor.height
@@ -725,8 +723,6 @@ private inner class MessageAdapter :
         val dy = targetCenterY - sourceCenterY
         focusStartX = sourceX
         focusStartY = sourceY
-        focusStartScaleX = targetScaleX
-        focusStartScaleY = targetScaleY
 
         image.animate()
             .translationXBy(dx)
