@@ -594,35 +594,65 @@ class MainActivityActivity : Activity() {
         toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            background = rounded(palette.surface, 20, palette.outline)
-            elevation = dp(10).toFloat()
-            setPadding(dp(8), dp(4), dp(8), dp(4))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                if (palette.dark) intArrayOf(
+                    Color.argb(238, 43, 49, 62),
+                    Color.argb(224, 25, 30, 42)
+                ) else intArrayOf(
+                    Color.argb(238, 255, 255, 255),
+                    Color.argb(222, 239, 245, 255)
+                )
+            ).apply {
+                cornerRadius = dp(22).toFloat()
+                setStroke(dp(1), if (palette.dark) Color.argb(105, 255, 255, 255) else Color.argb(190, 255, 255, 255))
+            }
+            elevation = dp(16).toFloat()
+            setPadding(dp(8), dp(6), dp(8), dp(6))
 
             fun animateMenuChange(change: () -> Unit) {
                 val transition = AutoTransition().apply {
-                    duration = 340
-                    interpolator = OvershootInterpolator(0.55f)
+                    duration = 360
+                    interpolator = DecelerateInterpolator(1.25f)
                 }
                 TransitionManager.beginDelayedTransition(toolbar, transition)
                 change()
             }
 
             var expandedMenu: String? = null
+
             fun showSubmenu(kind: String?) {
                 animateMenuChange {
                     expandedMenu = kind
-                    val old = toolbar.getChildAt(1)
-                    if (old != null) toolbar.removeView(old)
                     moreMenuExpanded = kind == "more"
-                    if (kind != null) {
+                    toolbar.removeAllViews()
+
+                    if (kind == null) {
+                        val primary = LinearLayout(this@MainActivityActivity).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER
+                            addView(focusAction("Classify") { showSubmenu("classify") })
+                            addView(focusAction("Delete") {
+                                clearConversationFocus()
+                                confirmDeleteThread(item)
+                            })
+                            addView(focusAction("More  ⋯") { showSubmenu("more") })
+                        }
+                        toolbar.addView(primary)
+                    } else {
                         val submenu = LinearLayout(this@MainActivityActivity).apply {
                             orientation = LinearLayout.VERTICAL
                             gravity = Gravity.CENTER
-                            alpha = 0f
-                            translationY = -dp(5).toFloat()
-                            addView(label(if (kind == "classify") "Choose a category" else "More options", 12f, palette.textSecondary, Typeface.BOLD).apply {
+                            addView(focusAction("‹  Back") { showSubmenu(null) }.apply {
+                                textSize = 13f
+                                setTextColor(palette.textSecondary)
+                            })
+                            addView(label(
+                                if (kind == "classify") "Classify conversation" else "More options",
+                                12f, palette.textSecondary, Typeface.BOLD
+                            ).apply {
                                 gravity = Gravity.CENTER
-                                setPadding(dp(12), dp(8), dp(12), dp(4))
+                                setPadding(dp(12), dp(2), dp(12), dp(6))
                             })
                             if (kind == "classify") {
                                 addView(focusAction("Advertisement") {
@@ -656,30 +686,21 @@ class MainActivityActivity : Activity() {
                                     mainHandler.postDelayed({ renderInbox() }, 230)
                                 })
                             }
-                            addView(focusAction("Back") { showSubmenu(null) })
                         }
                         toolbar.addView(submenu)
+                        submenu.alpha = 0f
+                        submenu.translationY = dp(7).toFloat()
                         submenu.animate()
                             .alpha(1f)
                             .translationY(0f)
-                            .setDuration(260)
-                            .setInterpolator(OvershootInterpolator(0.65f))
+                            .setDuration(300)
+                            .setInterpolator(DecelerateInterpolator(1.4f))
                             .start()
                     }
                 }
             }
 
-            val primary = LinearLayout(this@MainActivityActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER
-                addView(focusAction("Classify") { showSubmenu(if (expandedMenu == "classify") null else "classify") })
-                addView(focusAction("Delete") {
-                    clearConversationFocus()
-                    confirmDeleteThread(item)
-                })
-                addView(focusAction("More  ⋯") { showSubmenu(if (moreMenuExpanded) null else "more") })
-            }
-            addView(primary)
+            showSubmenu(null)
         }
         toolbar.measure(
             View.MeasureSpec.makeMeasureSpec(overlayLayer.width, View.MeasureSpec.AT_MOST),
