@@ -9,9 +9,13 @@ import android.content.Intent
 import android.database.ContentObserver
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PixelFormat
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.Drawable
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -251,8 +255,7 @@ class ConversationActivity : Activity() {
         orientation = LinearLayout.HORIZONTAL
         addView(ImageButton(this@ConversationActivity).apply {
             contentDescription = "Back"
-            setImageResource(android.R.drawable.ic_media_previous)
-            imageTintList = android.content.res.ColorStateList.valueOf(colors.text)
+            setImageDrawable(iosIcon("back", colors.text))
             background = rounded(colors.surfaceVariant, 20)
             setOnClickListener { finish() }
         }, LinearLayout.LayoutParams(dp(44), dp(44)))
@@ -915,6 +918,39 @@ private inner class MessageAdapter :
             @Suppress("DEPRECATION")
             window.decorView.systemUiVisibility = window.decorView.systemUiVisibility or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         }
+    }
+
+    private fun iosIcon(symbol: String, color: Int): Drawable = object : Drawable() {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color
+            style = Paint.Style.STROKE
+            strokeWidth = 2f
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+
+        override fun draw(canvas: Canvas) {
+            val bounds = bounds
+            val save = canvas.save()
+            canvas.translate(bounds.left.toFloat(), bounds.top.toFloat())
+            canvas.scale(bounds.width() / 24f, bounds.height() / 24f)
+            if (symbol == "back") {
+                val chevron = Path().apply {
+                    moveTo(14.5f, 5f)
+                    lineTo(7.5f, 12f)
+                    lineTo(14.5f, 19f)
+                }
+                canvas.drawPath(chevron, paint)
+            }
+            canvas.restoreToCount(save)
+        }
+
+        override fun setAlpha(alpha: Int) { paint.alpha = alpha }
+        override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) { paint.colorFilter = colorFilter }
+        @Deprecated("Deprecated in Android")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+        override fun getIntrinsicWidth(): Int = dp(24)
+        override fun getIntrinsicHeight(): Int = dp(24)
     }
 
     private fun rounded(color: Int, radius: Int, stroke: Int? = null) = GradientDrawable().apply {
