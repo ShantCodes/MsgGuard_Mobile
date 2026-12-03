@@ -38,6 +38,7 @@ import com.example.msgguard.sms.ActiveThread
 import com.example.msgguard.sms.DefaultSmsRole
 import com.example.msgguard.sms.InboxEvents
 import com.example.msgguard.sms.SmsAddresses
+import com.example.msgguard.sms.SmsReactionStore
 import com.example.msgguard.sms.SmsDatabase
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import java.text.DateFormat
@@ -467,7 +468,8 @@ private inner class MessageAdapter :
             val bubbleMax = (resources.displayMetrics.widthPixels * 0.74f).toInt()
 
             bubble.background = rounded(if (outgoing) colors.brand else colors.surfaceVariant, 18)
-            body.text = message.body
+            val reaction = SmsReactionStore.reactionFor(this@ConversationActivity, message.id)
+            body.text = if (reaction.isNullOrBlank()) message.body else "${message.body}\n\n$reaction"
             body.maxWidth = bubbleMax
             body.setTextColor(if (outgoing) Color.WHITE else colors.text)
             time.text = caption(message)
@@ -567,13 +569,38 @@ private inner class MessageAdapter :
 
     private fun showMessageActions(message: SmsRecord) {
         MaterialAlertDialogBuilder(this)
-            .setItems(arrayOf("Copy", "Delete")) { _, which ->
-                if (which == 0) {
-                    getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("SMS", message.body))
-                    Toast.makeText(this, "Message copied", Toast.LENGTH_SHORT).show()
-                } else {
-                    confirmDelete(message)
+            .setItems(arrayOf("React", "Copy", "Delete")) { _, which ->
+                when (which) {
+                    0 -> showReactionPicker(message)
+                    1 -> {
+                        getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("SMS", message.body))
+                        Toast.makeText(this, "Message copied", Toast.LENGTH_SHORT).show()
+                    }
+                    2 -> confirmDelete(message)
                 }
+            }
+            .show()
+    }
+
+    private fun showReactionPicker(message: SmsRecord) {
+        val reactions = arrayOf("👍 Like", "❤️ Love", "😂 Laugh", "‼️ Emphasize", "❓ Question", "👎 Dislike")
+        val emojis = arrayOf("👍", "❤️", "😂", "‼️", "❓", "👎")
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Send reaction")
+            .setItems(reactions) { _, which ->
+                val destination = recipient
+                if (destination.isBlank()) {
+                    Toast.makeText(this, "Choose a recipient first.", Toast.LENGTH_SHORT).show()
+                    return@setItems
+                }
+                SmsReactionStore.sendFallback(this, destination, message, emojis[which])
+                    .onSuccess {
+                        refreshMessages()
+                        Toast.makeText(this, "Reaction sent as an SMS text fallback.", Toast.LENGTH_LONG).show()
+                    }
+                    .onFailure { error ->
+                        Toast.makeText(this, error.message ?: "Couldn't send reaction.", Toast.LENGTH_LONG).show()
+                    }
             }
             .show()
     }

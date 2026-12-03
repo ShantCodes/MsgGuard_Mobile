@@ -9,6 +9,7 @@ import androidx.work.OneTimeWorkRequest
 import androidx.work.WorkManager
 import com.example.msgguard.data.local.SystemSmsStore
 import com.example.msgguard.sms.InboxEvents
+import com.example.msgguard.sms.SmsReactionStore
 import com.example.msgguard.worker.SpamCheckWorker
 
 class SmsReceiver : BroadcastReceiver() {
@@ -22,6 +23,11 @@ class SmsReceiver : BroadcastReceiver() {
         }.orEmpty()
         val sentAt = smsParts.maxOfOrNull { it.timestampMillis } ?: 0L
         val appContext = context.applicationContext
+        // Tapback SMS is metadata for an existing message, not a new chat bubble.
+        if (runCatching { SmsReactionStore.consumeIncoming(appContext, sender, message) }.getOrDefault(false)) {
+            InboxEvents.publish(appContext)
+            return
+        }
         // The default SMS app is responsible for writing SMS_DELIVER messages into the provider.
         val inserted = runCatching {
             SystemSmsStore(appContext).saveIncoming(sender, message, sentAt)
