@@ -68,8 +68,19 @@ object SmsReactionStore {
             }
 
             val quoted = normalize(parsed.quotedMessage)
+            // A locally sent Tapback fallback is SENT even when the
+            // message being reacted to was received. A Tapback arriving from
+            // the other person is INBOX and normally targets one of our sent
+            // messages. Match both directions accordingly.
             val original = visible.asReversed().firstOrNull { message ->
-                message.isOutgoing() && normalize(message.body) == quoted
+                val eligibleOriginal = if (
+                    candidate.type == android.provider.Telephony.Sms.MESSAGE_TYPE_SENT
+                ) {
+                    true
+                } else {
+                    message.isOutgoing()
+                }
+                eligibleOriginal && normalize(message.body) == quoted
             }
             if (original == null) {
                 visible += candidate
