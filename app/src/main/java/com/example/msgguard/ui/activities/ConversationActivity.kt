@@ -24,6 +24,7 @@ import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.LinearLayout
+import android.widget.PopupWindow
 import android.widget.TextView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -60,6 +61,10 @@ private class MessageViewHolder(
 class ConversationActivity : Activity() {
     private var recipient: String = ""
     private lateinit var titleView: TextView
+    private lateinit var headerView: LinearLayout
+    private lateinit var selectionToolbar: LinearLayout
+    private var selectedMessage: SmsRecord? = null
+    private var reactionPopup: PopupWindow? = null
     private lateinit var transcript: RecyclerView
     private lateinit var layoutManager: LinearLayoutManager
     private lateinit var messageAdapter: MessageAdapter
@@ -172,7 +177,10 @@ class ConversationActivity : Activity() {
             setPadding(dp(18), dp(16), dp(18), dp(18))
             setBackgroundColor(colors.background)
         }
-        root.addView(createHeader())
+        headerView = createHeader()
+        selectionToolbar = createSelectionToolbar().apply { visibility = View.GONE }
+        root.addView(headerView)
+        root.addView(selectionToolbar)
         recipientInput = EditText(this).apply {
             hint = "Search contacts or enter a number"
             setText(recipient)
@@ -236,6 +244,42 @@ class ConversationActivity : Activity() {
         }
         addView(titleView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     }
+
+    private fun createSelectionToolbar() = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        background = rounded(colors.surface, 18, colors.outline)
+        setPadding(dp(10), dp(4), dp(6), dp(4))
+        addView(TextView(this@ConversationActivity).apply {
+            text = "Message selected"
+            textSize = 14f
+            setTextColor(colors.muted)
+        }, LinearLayout.LayoutParams(0, dp(42), 1f))
+        addView(toolbarAction("Copy") {
+            selectedMessage?.let { message ->
+                getSystemService(ClipboardManager::class.java)
+                    .setPrimaryClip(ClipData.newPlainText("SMS", message.body))
+                Toast.makeText(this@ConversationActivity, "Message copied", Toast.LENGTH_SHORT).show()
+            }
+            clearMessageSelection()
+        })
+        addView(toolbarAction("Delete") {
+            selectedMessage?.let(::confirmDelete)
+            clearMessageSelection()
+        })
+        addView(toolbarAction("✕") { clearMessageSelection() })
+    }
+
+    private fun toolbarAction(label: String, action: () -> Unit) =
+        TextView(this).apply {
+            text = label
+            textSize = 14f
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(colors.brand)
+            gravity = Gravity.CENTER
+            setPadding(dp(10), 0, dp(10), 0)
+            setOnClickListener { action() }
+        }
 
     private fun createComposer() = LinearLayout(this).apply {
         gravity = Gravity.CENTER_VERTICAL
@@ -484,7 +528,7 @@ private inner class MessageAdapter :
             row.gravity = Gravity.CENTER_VERTICAL or if (outgoing) Gravity.RIGHT else Gravity.LEFT
             row.requestLayout()
             holder.itemView.setOnLongClickListener {
-                showMessageActions(message)
+                showMessageActions(message, holder.itemView)
                 true
             }
         }
@@ -567,42 +611,73 @@ private inner class MessageAdapter :
         }
     }
 
-    private fun showMessageActions(message: SmsRecord) {
-        MaterialAlertDialogBuilder(this)
-            .setItems(arrayOf("React", "Copy", "Delete")) { _, which ->
-                when (which) {
-                    0 -> showReactionPicker(message)
-                    1 -> {
-                        getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("SMS", message.body))
-                        Toast.makeText(this, "Message copied", Toast.LENGTH_SHORT).show()
-                    }
-                    2 -> confirmDelete(message)
-                }
-            }
-            .show()
+    private fun showMessageActions(message: SmsRecord, anchor: View) {
+        selectedMessage = message
+        headerView.visibility = View.GONE
+        selectionToolbar.visibility = View.VISIBLE
+        showReactionPicker(message, anchor)
     }
 
-    private fun showReactionPicker(message: SmsRecord) {
-        val reactions = arrayOf("👍 Like", "❤️ Love", "😂 Laugh", "‼️ Emphasize", "❓ Question", "👎 Dislike")
+    private fun clearMessageSelection() {
+        reactionPopup?.dismiss()
+        reactionPopup = null
+        selectedMessage = null
+        if (::headerView.isInitialized) headerView.visibility = View.VISIBLE
+        if (::selectionToolbar.isInitialized) selectionToolbar.visibility = View.GONE
+    }
+
+    private fun showReactionPicker(message: SmsRecord, anchor: View) {
+        reactionPopup?.dismiss()
         val emojis = arrayOf("👍", "❤️", "😂", "‼️", "❓", "👎")
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Send reaction")
-            .setItems(reactions) { _, which ->
-                val destination = recipient
-                if (destination.isBlank()) {
-                    Toast.makeText(this, "Choose a recipient first.", Toast.LENGTH_SHORT).show()
-                    return@setItems
+        val picker = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            background = rounded(colors.surface, 28, colors.outline)
+            elevation = dp(12).toFloat()
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+        }
+        emojis.forEach { emoji ->
+            picker.addView(TextView(this).apply {
+                text = emoji
+                textSize = 25f
+                gravity = Gravity.CENTER
+                setPadding(dp(7), dp(4), dp(7), dp(4))
+                setOnClickListener {
+                    val destination = recipient
+                    if (destination.isBlank()) {
+                        Toast.makeText(this@ConversationActivity, "Choose a recipient first.", Toast.LENGTH_SHORT).show()
+                        clearMessageSelection()
+                        return@setOnClickListener
+                    }
+                    SmsReactionStore.sendFallback(this@ConversationActivity, destination, message, emoji)
+                        .onSuccess {
+                            refreshMessages()
+                            Toast.makeText(this@ConversationActivity, "Reaction sent as an SMS text fallback.", Toast.LENGTH_LONG).show()
+                        }
+                        .onFailure { error ->
+                            Toast.makeText(this@ConversationActivity, error.message ?: "Couldn't send reaction.", Toast.LENGTH_LONG).show()
+                        }
+                    clearMessageSelection()
                 }
-                SmsReactionStore.sendFallback(this, destination, message, emojis[which])
-                    .onSuccess {
-                        refreshMessages()
-                        Toast.makeText(this, "Reaction sent as an SMS text fallback.", Toast.LENGTH_LONG).show()
-                    }
-                    .onFailure { error ->
-                        Toast.makeText(this, error.message ?: "Couldn't send reaction.", Toast.LENGTH_LONG).show()
-                    }
+            }, LinearLayout.LayoutParams(dp(42), dp(42)))
+        }
+        reactionPopup = PopupWindow(
+            picker,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            true
+        ).apply {
+            isOutsideTouchable = true
+            setBackgroundDrawable(rounded(Color.TRANSPARENT, 28))
+            setOnDismissListener {
+                reactionPopup = null
+                selectedMessage = null
+                if (::headerView.isInitialized) headerView.visibility = View.VISIBLE
+                if (::selectionToolbar.isInitialized) selectionToolbar.visibility = View.GONE
             }
-            .show()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) elevation = dp(12).toFloat()
+        }
+        reactionPopup?.showAsDropDown(anchor, 0, -dp(58), Gravity.CENTER_HORIZONTAL)
     }
 
     private fun confirmDelete(message: SmsRecord) {
