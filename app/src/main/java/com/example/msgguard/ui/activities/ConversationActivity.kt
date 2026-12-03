@@ -361,7 +361,10 @@ class ConversationActivity : Activity() {
         runCatching { store.markConversationRead(requestedRecipient) }
 
         val latest = runCatching {
-            store.loadConversationPage(requestedRecipient, limit = PAGE_SIZE)
+            SmsReactionStore.filterAndRestore(
+                this@ConversationActivity,
+                store.loadConversationPage(requestedRecipient, limit = PAGE_SIZE)
+            )
         }.getOrElse { emptyList() }
 
         withContext(Dispatchers.Main) {
@@ -416,10 +419,14 @@ class ConversationActivity : Activity() {
 
     uiScope.launch(Dispatchers.IO) {
         val older = runCatching {
-            SystemSmsStore(this@ConversationActivity).loadConversationPage(
-                address = requestedRecipient,
-                before = oldestMessage,
-                limit = PAGE_SIZE
+            val store = SystemSmsStore(this@ConversationActivity)
+            SmsReactionStore.filterAndRestore(
+                this@ConversationActivity,
+                store.loadConversationPage(
+                    address = requestedRecipient,
+                    before = oldestMessage,
+                    limit = PAGE_SIZE
+                )
             )
         }.getOrElse { emptyList() }
 
@@ -527,8 +534,11 @@ private inner class MessageAdapter :
             bubble.addView(reaction, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(3) })
+            // Give the bubble container the full row width. Its children remain
+            // wrap-content and are aligned left/right, so long RTL text can wrap
+            // naturally instead of collapsing into a character-wide column.
             row.addView(bubble, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
             ))
             return MessageViewHolder(row, bubble, surface, body, time, reaction)
         }
