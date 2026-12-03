@@ -468,7 +468,7 @@ class MainActivityActivity : Activity() {
         setTextColor(palette.text)
         setHintTextColor(palette.textSecondary)
         inputType = InputType.TYPE_CLASS_TEXT
-        singleLine = true
+        setSingleLine(true)
         background = rounded(palette.surface, 18, palette.outline)
         setPadding(dp(16), dp(12), dp(16), dp(12))
         contentDescription = "Search conversations and SMS messages"
