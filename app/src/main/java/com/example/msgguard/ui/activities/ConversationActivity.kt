@@ -270,12 +270,7 @@ class ConversationActivity : Activity() {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         background = rounded(colors.surface, 18, colors.outline)
-        setPadding(dp(10), dp(4), dp(6), dp(4))
-        addView(TextView(this@ConversationActivity).apply {
-            text = "Message selected"
-            textSize = 14f
-            setTextColor(colors.muted)
-        }, LinearLayout.LayoutParams(0, dp(42), 1f))
+        setPadding(dp(6), dp(3), dp(6), dp(3))
         addView(toolbarAction("Copy") {
             selectedMessage?.let { message ->
                 getSystemService(ClipboardManager::class.java)
@@ -288,7 +283,6 @@ class ConversationActivity : Activity() {
             selectedMessage?.let(::confirmDelete)
             clearMessageSelection()
         })
-        addView(toolbarAction("✕") { clearMessageSelection() })
     }
 
     private fun toolbarAction(label: String, action: () -> Unit) =
@@ -684,22 +678,9 @@ private inner class MessageAdapter :
         val targetHeight = (anchor.height * targetWidth.toFloat() / anchor.width).toInt()
         val targetScaleX = targetWidth.toFloat() / anchor.width
         val targetScaleY = targetHeight.toFloat() / anchor.height
-        val targetCenterX = overlayLayer.width / 2f
-        val targetCenterY = overlayLayer.height * 0.48f
-        val sourceCenterX = sourceX + anchor.width / 2f
+        val targetCenterX = sourceX + anchor.width / 2f
+        val targetCenterY = overlayLayer.height * 0.50f
         val sourceCenterY = sourceY + anchor.height / 2f
-
-        // Move the existing toolbar above the dim layer so its actions stay prominent.
-        (selectionToolbar.parent as? ViewGroup)?.removeView(selectionToolbar)
-        overlayLayer.addView(selectionToolbar, FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            Gravity.TOP
-        ).apply {
-            leftMargin = dp(18)
-            rightMargin = dp(18)
-            topMargin = dp(8)
-        })
 
         val picker = createReactionPicker(message)
         picker.measure(
@@ -709,17 +690,34 @@ private inner class MessageAdapter :
         val pickerWidth = picker.measuredWidth
         val pickerHeight = picker.measuredHeight
         val targetTop = targetCenterY - targetHeight / 2f
+        val pickerLeft = (targetCenterX - pickerWidth / 2f)
+            .toInt().coerceIn(dp(8), (overlayLayer.width - pickerWidth - dp(8)).coerceAtLeast(dp(8)))
         overlayLayer.addView(picker, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply {
-            leftMargin = ((overlayLayer.width - pickerWidth) / 2).coerceAtLeast(dp(8))
+            leftMargin = pickerLeft
             topMargin = (targetTop - pickerHeight - dp(14)).toInt().coerceAtLeast(dp(64))
+        })
+
+        selectionToolbar.measure(
+            View.MeasureSpec.makeMeasureSpec(overlayLayer.width, View.MeasureSpec.AT_MOST),
+            View.MeasureSpec.makeMeasureSpec(overlayLayer.height, View.MeasureSpec.AT_MOST)
+        )
+        val toolbarWidth = selectionToolbar.measuredWidth
+        val toolbarLeft = (targetCenterX - toolbarWidth / 2f)
+            .toInt().coerceIn(dp(8), (overlayLayer.width - toolbarWidth - dp(8)).coerceAtLeast(dp(8)))
+        overlayLayer.addView(selectionToolbar, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply {
+            leftMargin = toolbarLeft
+            topMargin = (targetTop + targetHeight + dp(12)).toInt()
         })
 
         overlayLayer.visibility = View.VISIBLE
         scrim.animate().alpha(0.62f).setDuration(180).start()
-        val dx = targetCenterX - sourceCenterX
+        val dx = 0f
         val dy = targetCenterY - sourceCenterY
         focusStartX = sourceX
         focusStartY = sourceY
