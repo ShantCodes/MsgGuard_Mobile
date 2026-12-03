@@ -61,8 +61,10 @@ import kotlinx.coroutines.withContext
 private class MessageViewHolder(
     itemView: View,
     val bubble: LinearLayout?,
+    val surface: LinearLayout?,
     val body: TextView?,
-    val time: TextView?
+    val time: TextView?,
+    val reaction: TextView?
 ) : RecyclerView.ViewHolder(itemView)
 
 /** Thread detail and compose screen, styled to match the MsgGuard inbox. */
@@ -486,7 +488,7 @@ private inner class MessageAdapter :
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): MessageViewHolder {
             if (viewType == VIEW_TYPE_EMPTY) {
-                return MessageViewHolder(emptyLabel(emptyText), null, null, null)
+                return MessageViewHolder(emptyLabel(emptyText), null, null, null, null, null)
             }
 
             val row = LinearLayout(this@ConversationActivity).apply {
@@ -500,6 +502,9 @@ private inner class MessageAdapter :
             }
             val bubble = LinearLayout(this@ConversationActivity).apply {
                 orientation = LinearLayout.VERTICAL
+            }
+            val surface = LinearLayout(this@ConversationActivity).apply {
+                orientation = LinearLayout.VERTICAL
                 setPadding(dp(14), dp(10), dp(14), dp(8))
             }
             val body = TextView(this@ConversationActivity).apply { textSize = 16f }
@@ -508,12 +513,24 @@ private inner class MessageAdapter :
                 gravity = Gravity.END
                 setPadding(0, dp(4), 0, 0)
             }
-            bubble.addView(body)
-            bubble.addView(time)
+            val reaction = TextView(this@ConversationActivity).apply {
+                textSize = 16f
+                gravity = Gravity.CENTER
+                minHeight = dp(30)
+                setPadding(dp(9), dp(3), dp(9), dp(3))
+                elevation = dp(2).toFloat()
+                visibility = View.GONE
+            }
+            surface.addView(body)
+            surface.addView(time)
+            bubble.addView(surface)
+            bubble.addView(reaction, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(3) })
             row.addView(bubble, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ))
-            return MessageViewHolder(row, bubble, body, time)
+            return MessageViewHolder(row, bubble, surface, body, time, reaction)
         }
 
         override fun onBindViewHolder(holder: MessageViewHolder, position: Int) {
@@ -525,13 +542,21 @@ private inner class MessageAdapter :
             val message = messages[position]
             val outgoing = message.isOutgoing()
             val bubble = holder.bubble ?: return
+            val surface = holder.surface ?: return
             val body = holder.body ?: return
             val time = holder.time ?: return
+            val reactionView = holder.reaction ?: return
             val bubbleMax = (resources.displayMetrics.widthPixels * 0.74f).toInt()
 
-            bubble.background = rounded(if (outgoing) colors.brand else colors.surfaceVariant, 18)
+            surface.background = rounded(if (outgoing) colors.brand else colors.surfaceVariant, 18)
             val reaction = SmsReactionStore.reactionFor(this@ConversationActivity, message.id)
-            body.text = if (reaction.isNullOrBlank()) message.body else "${message.body}\n\n$reaction"
+            body.text = message.body
+            reactionView.text = reaction.orEmpty()
+            reactionView.visibility = if (reaction.isNullOrBlank()) View.GONE else View.VISIBLE
+            reactionView.background = rounded(colors.surface, 18, colors.outline)
+            reactionView.setTextColor(colors.text)
+            (reactionView.layoutParams as? LinearLayout.LayoutParams)?.gravity = if (outgoing) Gravity.RIGHT else Gravity.LEFT
+            bubble.gravity = if (outgoing) Gravity.RIGHT else Gravity.LEFT
             body.maxWidth = bubbleMax
             body.setTextColor(if (outgoing) Color.WHITE else colors.text)
             time.text = caption(message)
