@@ -707,6 +707,7 @@ private inner class MessageAdapter :
         val toolbarWidth = selectionToolbar.measuredWidth
         val toolbarLeft = (targetCenterX - toolbarWidth / 2f)
             .toInt().coerceIn(dp(8), (overlayLayer.width - toolbarWidth - dp(8)).coerceAtLeast(dp(8)))
+        (selectionToolbar.parent as? ViewGroup)?.removeView(selectionToolbar)
         overlayLayer.addView(selectionToolbar, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
