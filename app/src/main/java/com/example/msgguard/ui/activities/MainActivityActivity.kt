@@ -587,7 +587,8 @@ class MainActivityActivity : Activity() {
         val dy = targetCenterY - (sourceY + anchor.height / 2f)
 
         moreMenuExpanded = false
-        val toolbar = LinearLayout(this).apply {
+        lateinit var toolbar: LinearLayout
+        toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             background = rounded(palette.surface, 20, palette.outline)
@@ -606,9 +607,9 @@ class MainActivityActivity : Activity() {
                 })
                 addView(focusAction("More  ⋯") {
                     moreMenuExpanded = !moreMenuExpanded
-                    val extra = getChildAt(1)
-                    if (extra != null) removeView(extra)
-                    if (moreMenuExpanded) addView(LinearLayout(this@MainActivityActivity).apply {
+                    val extra = toolbar.getChildAt(1)
+                    if (extra != null) toolbar.removeView(extra)
+                    if (moreMenuExpanded) toolbar.addView(LinearLayout(this@MainActivityActivity).apply {
                         orientation = LinearLayout.VERTICAL
                         addView(focusAction("Select") {
                             clearConversationFocus()
