@@ -28,6 +28,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -348,6 +349,7 @@ class ConversationActivity : Activity() {
     val followTail = initialLoad || stickToBottom
 
     if (initialLoad) {
+        messageAdapter.resetReactionAnimationBaseline()
         loadedMessages.clear()
         hasMoreOlderMessages = true
         loadingOlderMessages = false
@@ -472,6 +474,15 @@ private inner class MessageAdapter :
 
         private var messages: List<SmsRecord> = emptyList()
         private var emptyText = "Start the conversation with a message below."
+        private val renderedReactions = mutableMapOf<Long, String?>()
+        private var hasReactionBaseline = false
+        private var animateReactionChanges = false
+
+        fun resetReactionAnimationBaseline() {
+            renderedReactions.clear()
+            hasReactionBaseline = false
+            animateReactionChanges = false
+        }
 
         fun setEmptyText(value: String) {
             if (emptyText == value) return
@@ -483,9 +494,18 @@ private inner class MessageAdapter :
             // This adapter exposes a synthetic row while empty. DiffUtil cannot safely
             // model that row as a real item, so use a full refresh to avoid RecyclerView
             // position inconsistencies when switching between the empty and populated states.
+            val establishBaseline = !hasReactionBaseline && newMessages.isNotEmpty()
             messages = newMessages.toList()
             notifyDataSetChanged()
-            if (onCommitted != null) transcript.post { onCommitted() }
+            if (establishBaseline) {
+                transcript.post {
+                    hasReactionBaseline = true
+                    animateReactionChanges = true
+                    onCommitted?.invoke()
+                }
+            } else if (onCommitted != null) {
+                transcript.post { onCommitted() }
+            }
         }
 
         override fun getItemCount(): Int = maxOf(1, messages.size)
@@ -561,6 +581,19 @@ private inner class MessageAdapter :
 
             surface.background = rounded(if (outgoing) colors.brand else colors.surfaceVariant, 18)
             val reaction = SmsReactionStore.reactionFor(this@ConversationActivity, message.id)
+            val previousReaction = renderedReactions.put(message.id, reaction)
+            if (animateReactionChanges && !reaction.isNullOrBlank() && previousReaction != reaction) {
+                animateReactionBadge(reactionView, surface)
+            } else {
+                reactionView.animate().cancel()
+                reactionView.scaleX = 1f
+                reactionView.scaleY = 1f
+                reactionView.alpha = 1f
+                reactionView.translationY = 0f
+                surface.animate().cancel()
+                surface.scaleX = 1f
+                surface.scaleY = 1f
+            }
             body.text = message.body
             reactionView.text = reaction.orEmpty()
             reactionView.visibility = if (reaction.isNullOrBlank()) View.GONE else View.VISIBLE
@@ -586,6 +619,46 @@ private inner class MessageAdapter :
                 true
             }
         }
+    }
+
+    /**
+     * A short pop-and-settle animation inspired by Google Messages reactions.
+     * It only animates the local badge; SMS delivery and persistence stay unchanged.
+     */
+    private fun animateReactionBadge(badge: TextView, messageSurface: View) {
+        badge.animate().cancel()
+        messageSurface.animate().cancel()
+        badge.visibility = View.VISIBLE
+        badge.scaleX = 0.35f
+        badge.scaleY = 0.35f
+        badge.alpha = 0f
+        badge.translationY = dp(7).toFloat()
+
+        badge.animate()
+            .scaleX(1.12f)
+            .scaleY(1.12f)
+            .alpha(1f)
+            .translationY(0f)
+            .setDuration(340)
+            .setInterpolator(OvershootInterpolator(2.1f))
+            .withEndAction {
+                badge.animate()
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(110)
+                    .setInterpolator(DecelerateInterpolator())
+                    .start()
+            }
+            .start()
+
+        messageSurface.scaleX = 0.985f
+        messageSurface.scaleY = 0.985f
+        messageSurface.animate()
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(220)
+            .setInterpolator(OvershootInterpolator(1.4f))
+            .start()
     }
 
     private fun searchContacts(query: String) {
