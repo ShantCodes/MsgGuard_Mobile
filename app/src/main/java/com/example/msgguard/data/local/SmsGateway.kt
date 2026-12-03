@@ -37,6 +37,33 @@ class SmsGateway(context: Context) {
         Result.failure(error)
     }
 
+    /** Sends an SMS fallback without storing it as a separate conversation message. */
+    fun sendTransient(destination: String, message: String): Result<Unit> = try {
+        val address = SmsAddresses.forSending(destination)
+        val body = message.trim()
+        require(address.isNotBlank()) { "Choose a recipient first." }
+        require(body.isNotBlank()) { "Message cannot be empty." }
+        if (!DefaultSmsRole.isDefault(appContext)) {
+            error("Set MsgGuard as the default SMS app before sending.")
+        }
+        dispatchTransient(address, body)
+        Result.success(Unit)
+    } catch (error: SecurityException) {
+        Result.failure(IllegalStateException("Set MsgGuard as the default SMS app before sending."))
+    } catch (error: Exception) {
+        Result.failure(error)
+    }
+
+    private fun dispatchTransient(destination: String, message: String) {
+        val manager = smsManager()
+        val parts = manager.divideMessage(message)
+        if (parts == null || parts.size <= 1) {
+            manager.sendTextMessage(destination, null, message, null, null)
+        } else {
+            manager.sendMultipartTextMessage(destination, null, parts, null, null)
+        }
+    }
+
     private fun dispatch(destination: String, message: String, id: Long) {
         val manager = smsManager()
         val parts = manager.divideMessage(message)
