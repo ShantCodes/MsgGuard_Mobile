@@ -28,7 +28,12 @@ object SmsReactionStore {
             SystemSmsStore(context.applicationContext)
                 .loadConversation(sender)
                 .asSequence()
-                .filter { it.isOutgoing() && normalize(it.body) == normalize(parsed.quotedMessage) }
+                .filter { message ->
+                    if (!message.isOutgoing()) return@filter false
+                    val originalBody = normalize(message.body)
+                    val quotedBody = normalize(parsed.quotedMessage)
+                    originalBody == quotedBody || (quotedBody.length >= 30 && originalBody.startsWith(quotedBody))
+                }
                 .maxByOrNull { it.date }
         }.getOrNull() ?: return false
 
