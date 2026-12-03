@@ -632,11 +632,21 @@ private inner class MessageAdapter :
         selectedMessage = message
         selectedAnchor = anchor
         selectionToolbar.visibility = View.VISIBLE
-        showMessageFocus(anchor, message)
+        // Wait until the pressed row and the overlay have completed their first layout.
+        // On the first long-press Android may still be resolving RecyclerView/inset positions.
+        anchor.post {
+            if (selectedAnchor === anchor && selectedMessage?.id == message.id) {
+                showMessageFocusAfterLayout(anchor, message)
+            }
+        }
     }
 
-    private fun showMessageFocus(anchor: View, message: SmsRecord) {
-        if (!::overlayLayer.isInitialized || anchor.width <= 0 || anchor.height <= 0) return
+    private fun showMessageFocusAfterLayout(anchor: View, message: SmsRecord) {
+        if (!::overlayLayer.isInitialized || !anchor.isAttachedToWindow || anchor.width <= 0 || anchor.height <= 0) return
+        if (overlayLayer.width <= 0 || overlayLayer.height <= 0) {
+            overlayLayer.post { showMessageFocusAfterLayout(anchor, message) }
+            return
+        }
 
         val bitmap = Bitmap.createBitmap(anchor.width, anchor.height, Bitmap.Config.ARGB_8888)
         anchor.draw(Canvas(bitmap))
@@ -663,14 +673,19 @@ private inner class MessageAdapter :
 
         val location = IntArray(2)
         val overlayLocation = IntArray(2)
-        anchor.getLocationInWindow(location)
-        overlayLayer.getLocationInWindow(overlayLocation)
+        anchor.getLocationOnScreen(location)
+        overlayLayer.getLocationOnScreen(overlayLocation)
         val sourceX = (location[0] - overlayLocation[0]).toFloat()
         val sourceY = (location[1] - overlayLocation[1]).toFloat()
 
-        overlayLayer.addView(image, FrameLayout.LayoutParams(anchor.width, anchor.height))
-        image.translationX = sourceX
-        image.translationY = sourceY
+        // Use layout margins for the starting position instead of setting a translation
+        // before the ImageView's first layout pass. This prevents the first-use jump.
+        overlayLayer.addView(image, FrameLayout.LayoutParams(anchor.width, anchor.height).apply {
+            leftMargin = sourceX.toInt()
+            topMargin = sourceY.toInt()
+        })
+        image.translationX = 0f
+        image.translationY = 0f
 
         // Keep the selected message centered while the background dims around it.
         val availableWidth = (overlayLayer.width - dp(48)).coerceAtLeast(dp(120))

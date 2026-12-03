@@ -16,6 +16,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.database.ContentObserver
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -26,12 +28,19 @@ import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
+import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
@@ -64,6 +73,14 @@ class MainActivityActivity : Activity() {
     private var hasMoreInbox = true
 
     private var cachedInbox: List<InboxItem>? = null
+    private lateinit var searchInput: EditText
+    private var searchGeneration = 0
+    private var searchQuery = ""
+    private lateinit var overlayLayer: FrameLayout
+    private var focusedConversation: InboxItem? = null
+    private var focusedCard: View? = null
+    private var focusImage: ImageView? = null
+    private var focusBitmap: Bitmap? = null
 
     private val refreshRunnable = Runnable { refreshInbox() }
 
@@ -230,9 +247,26 @@ class MainActivityActivity : Activity() {
         }
         content.addView(createTopBar())
         content.addView(createTitleRow(), marginParams(top = 28))
-        content.addView(createFilterBar(), marginParams(top = 18))
+        searchInput = createSearchInput()
+        searchInput.setText(searchQuery)
+        content.addView(searchInput, marginParams(top = 18))
+        content.addView(createFilterBar(), marginParams(top = 14))
         val inboxContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content.addView(inboxContent)
+        searchInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(value: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(value: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(value: Editable?) {
+                searchQuery = value?.toString().orEmpty().trim()
+                if (searchQuery.isBlank()) {
+                    searchGeneration++
+                    cachedInbox?.let { populateInbox(inboxContent, it) }
+                } else {
+                    performSearch(searchQuery, inboxContent)
+                }
+            }
+        })
+        if (searchQuery.isNotBlank()) performSearch(searchQuery, inboxContent)
         scrollView = ScrollView(this).apply {
             isFillViewport = true
             setBackgroundColor(palette.background)
@@ -240,7 +274,17 @@ class MainActivityActivity : Activity() {
         }
         scrollView.viewTreeObserver.addOnScrollChangedListener(scrollObserver)
         scrollY = y
-        setContentView(scrollView)
+        val screen = FrameLayout(this)
+        screen.addView(scrollView, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+        overlayLayer = FrameLayout(this).apply { visibility = View.GONE }
+        screen.addView(overlayLayer, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+        setContentView(screen)
         if (y > 0) scrollView.post { scrollView.scrollTo(0, y) }
 
 
@@ -319,7 +363,7 @@ class MainActivityActivity : Activity() {
         addView(label("MsgGuard", 20f, palette.text, Typeface.BOLD).apply { setPadding(dp(12), 0, 0, 0) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         addView(ImageButton(this@MainActivityActivity).apply {
             contentDescription = "New message"
-            setImageResource(android.R.drawable.ic_input_add)
+            setImageResource(android.R.drawable.ic_menu_edit)
             imageTintList = ColorStateList.valueOf(Color.WHITE)
             background = rounded(palette.brand, 18)
             setPadding(dp(10), dp(10), dp(10), dp(10))
@@ -327,7 +371,7 @@ class MainActivityActivity : Activity() {
         }, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(8) })
         addView(ImageButton(this@MainActivityActivity).apply {
             contentDescription = "Open settings"
-            setImageResource(android.R.drawable.ic_menu_manage)
+            setImageResource(android.R.drawable.ic_menu_preferences)
             imageTintList = ColorStateList.valueOf(palette.textSecondary)
             background = rounded(palette.surfaceVariant, 18)
             setPadding(dp(10), dp(10), dp(10), dp(10))
@@ -384,7 +428,7 @@ class MainActivityActivity : Activity() {
         elevation = dp(1).toFloat()
         setOnClickListener { openConversation(message.address) }
         setOnLongClickListener {
-            showManualClassificationDialog(message)
+            showConversationFocus(message, this)
             true
         }
         addView(TextView(this@MainActivityActivity).apply {
@@ -415,6 +459,206 @@ class MainActivityActivity : Activity() {
             setPadding(0, dp(4), 0, dp(10))
         })        
         addView(details, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(12) })
+    }
+
+
+    private fun createSearchInput() = EditText(this).apply {
+        hint = "Search conversations or messages"
+        textSize = 15f
+        setTextColor(palette.text)
+        setHintTextColor(palette.textSecondary)
+        inputType = InputType.TYPE_CLASS_TEXT
+        setSingleLine(true)
+        background = rounded(palette.surface, 18, palette.outline)
+        setPadding(dp(16), dp(12), dp(16), dp(12))
+        contentDescription = "Search conversations and SMS messages"
+    }
+
+    private fun performSearch(query: String, container: LinearLayout) {
+        val generation = ++searchGeneration
+        container.removeAllViews()
+        container.addView(label("Searching…", 14f, palette.textSecondary), marginParams(top = 16))
+        uiScope.launch(Dispatchers.IO) {
+            val store = SystemSmsStore(this@MainActivityActivity)
+            val classified = SmsHistoryStore(this@MainActivityActivity).load()
+            val conversations = loadInboxMessages(classified, 0, Int.MAX_VALUE)
+                .filter { item ->
+                    item.title.contains(query, ignoreCase = true) ||
+                        item.address.contains(query, ignoreCase = true) ||
+                        item.preview.contains(query, ignoreCase = true)
+                }
+            val messageHits = runCatching { store.searchMessages(query, 100) }.getOrDefault(emptyList())
+            val directory = ContactDirectory(this@MainActivityActivity)
+            val manualLabels = SmsHistoryStore(this@MainActivityActivity).manualClassifications()
+            val resultsByAddress = linkedMapOf<String, InboxItem>()
+            conversations.forEach { resultsByAddress[it.address] = it }
+            messageHits.forEach { message ->
+                resultsByAddress[message.address] = InboxItem(
+                    address = message.address,
+                    title = directory.nameFor(message.address),
+                    preview = message.body,
+                    receivedAt = message.date,
+                    isAdvertisement = manualLabels[message.address],
+                    unread = 0
+                )
+            }
+            withContext(Dispatchers.Main) {
+                if (isFinishing || isDestroyed || generation != searchGeneration || searchQuery != query) return@withContext
+                container.removeAllViews()
+                val results = resultsByAddress.values.sortedByDescending { it.receivedAt }
+                container.addView(
+                    label(
+                        if (results.isEmpty()) "No conversations or messages found" else "${results.size} results",
+                        13f, palette.textSecondary, Typeface.BOLD
+                    ),
+                    marginParams(top = 22, bottom = 4)
+                )
+                if (results.isEmpty()) {
+                    container.addView(createEmptyState(false), marginParams(top = 10))
+                } else {
+                    results.take(100).forEachIndexed { index, item ->
+                        container.addView(createMessageCard(item), marginParams(top = if (index == 0) 8 else 12))
+                    }
+                }
+            }
+        }
+    }
+
+    private fun showConversationFocus(item: InboxItem, anchor: View) {
+        if (!::overlayLayer.isInitialized) return
+        focusedConversation = item
+        focusedCard = anchor
+        anchor.post {
+            if (focusedCard === anchor && focusedConversation?.address == item.address) {
+                showConversationFocusAfterLayout(item, anchor)
+            }
+        }
+    }
+
+    private fun showConversationFocusAfterLayout(item: InboxItem, anchor: View) {
+        if (!anchor.isAttachedToWindow || anchor.width <= 0 || anchor.height <= 0) return
+        if (overlayLayer.width <= 0 || overlayLayer.height <= 0) {
+            overlayLayer.post { showConversationFocusAfterLayout(item, anchor) }
+            return
+        }
+        val bitmap = Bitmap.createBitmap(anchor.width, anchor.height, Bitmap.Config.ARGB_8888)
+        anchor.draw(Canvas(bitmap))
+        focusBitmap = bitmap
+        anchor.alpha = 0f
+
+        overlayLayer.removeAllViews()
+        val scrim = View(this).apply {
+            setBackgroundColor(Color.BLACK)
+            alpha = 0f
+            setOnClickListener { clearConversationFocus() }
+        }
+        overlayLayer.addView(scrim, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+        val image = ImageView(this).apply {
+            setImageBitmap(bitmap)
+            scaleType = ImageView.ScaleType.FIT_XY
+            setOnClickListener { clearConversationFocus() }
+        }
+        focusImage = image
+
+        val anchorLocation = IntArray(2)
+        val overlayLocation = IntArray(2)
+        anchor.getLocationOnScreen(anchorLocation)
+        overlayLayer.getLocationOnScreen(overlayLocation)
+        val sourceX = anchorLocation[0] - overlayLocation[0]
+        val sourceY = anchorLocation[1] - overlayLocation[1]
+        overlayLayer.addView(image, FrameLayout.LayoutParams(anchor.width, anchor.height).apply {
+            leftMargin = sourceX
+            topMargin = sourceY
+        })
+        val targetCenterY = overlayLayer.height * 0.48f
+        val dy = targetCenterY - (sourceY + anchor.height / 2f)
+
+        val toolbar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            background = rounded(palette.surface, 20, palette.outline)
+            elevation = dp(10).toFloat()
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            addView(focusAction("Classify") {
+                clearConversationFocus()
+                showManualClassificationDialog(item)
+            })
+            addView(focusAction("Delete") {
+                clearConversationFocus()
+                confirmDeleteThread(item)
+            })
+        }
+        toolbar.measure(
+            View.MeasureSpec.makeMeasureSpec(overlayLayer.width, View.MeasureSpec.AT_MOST),
+            View.MeasureSpec.makeMeasureSpec(overlayLayer.height, View.MeasureSpec.AT_MOST)
+        )
+        val toolbarLeft = ((sourceX + anchor.width / 2f - toolbar.measuredWidth / 2f).toInt())
+            .coerceIn(dp(8), (overlayLayer.width - toolbar.measuredWidth - dp(8)).coerceAtLeast(dp(8)))
+        overlayLayer.addView(toolbar, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply {
+            leftMargin = toolbarLeft
+            topMargin = (targetCenterY + anchor.height / 2f + dp(14)).toInt()
+        })
+
+        overlayLayer.visibility = View.VISIBLE
+        scrim.animate().alpha(0.62f).setDuration(180).start()
+        image.translationY = 0f
+        image.animate()
+            .translationY(dy)
+            .scaleX(1.02f)
+            .scaleY(1.02f)
+            .setDuration(260)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+        toolbar.alpha = 0f
+        toolbar.animate().alpha(1f).setStartDelay(100).setDuration(180).start()
+    }
+
+    private fun focusAction(title: String, action: () -> Unit) = TextView(this).apply {
+        text = title
+        textSize = 14f
+        setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+        setTextColor(palette.brand)
+        gravity = Gravity.CENTER
+        setPadding(dp(12), dp(10), dp(12), dp(10))
+        setOnClickListener { action() }
+    }
+
+    private fun clearConversationFocus() {
+        val image = focusImage
+        if (image == null) {
+            finishConversationFocus()
+            return
+        }
+        image.animate().cancel()
+        image.animate()
+            .translationY(0f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(200)
+            .setInterpolator(DecelerateInterpolator())
+            .withEndAction { finishConversationFocus() }
+            .start()
+        overlayLayer.animate().alpha(0f).setDuration(200).start()
+    }
+
+    private fun finishConversationFocus() {
+        focusedCard?.alpha = 1f
+        focusedCard = null
+        focusedConversation = null
+        focusImage?.setImageDrawable(null)
+        focusImage = null
+        focusBitmap?.recycle()
+        focusBitmap = null
+        overlayLayer.animate().cancel()
+        overlayLayer.alpha = 1f
+        overlayLayer.removeAllViews()
+        overlayLayer.visibility = View.GONE
     }
 
     private fun confirmDeleteThread(message: InboxItem) {
