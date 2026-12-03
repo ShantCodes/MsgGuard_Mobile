@@ -526,13 +526,13 @@ class MainActivityActivity : Activity() {
 
     private fun showConversationFocus(item: InboxItem, anchor: View) {
         if (!::overlayLayer.isInitialized) return
+        if (overlayLayer.visibility == View.VISIBLE) finishConversationFocus()
         focusedConversation = item
         focusedCard = anchor
-        anchor.post {
-            if (focusedCard === anchor && focusedConversation?.address == item.address) {
-                showConversationFocusAfterLayout(item, anchor)
-            }
-        }
+        // The inbox card is already laid out when it receives a long-press.
+        // Avoid posting through the view queue, which could drop the action if
+        // the inbox is refreshed or the row is detached before the callback runs.
+        showConversationFocusAfterLayout(item, anchor)
     }
 
     private fun showConversationFocusAfterLayout(item: InboxItem, anchor: View) {
