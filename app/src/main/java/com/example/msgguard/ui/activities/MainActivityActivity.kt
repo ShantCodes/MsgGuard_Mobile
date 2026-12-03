@@ -607,8 +607,10 @@ class MainActivityActivity : Activity() {
                 change()
             }
 
+            var expandedMenu: String? = null
             fun showSubmenu(kind: String?) {
                 animateMenuChange {
+                    expandedMenu = kind
                     val old = toolbar.getChildAt(1)
                     if (old != null) toolbar.removeView(old)
                     moreMenuExpanded = kind == "more"
@@ -670,7 +672,7 @@ class MainActivityActivity : Activity() {
             val primary = LinearLayout(this@MainActivityActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
-                addView(focusAction("Classify") { showSubmenu(if (toolbar.childCount > 1) null else "classify") })
+                addView(focusAction("Classify") { showSubmenu(if (expandedMenu == "classify") null else "classify") })
                 addView(focusAction("Delete") {
                     clearConversationFocus()
                     confirmDeleteThread(item)
