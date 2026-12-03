@@ -84,6 +84,9 @@ class MainActivityActivity : Activity() {
     private lateinit var overlayLayer: FrameLayout
     private var focusedConversation: InboxItem? = null
     private var focusedCard: View? = null
+    private var moreMenuExpanded = false
+    private var selectionMode = false
+    private val selectedAddresses = linkedSetOf<String>()
     private var focusImage: ImageView? = null
     private var focusBitmap: Bitmap? = null
 
@@ -252,6 +255,7 @@ class MainActivityActivity : Activity() {
         }
         content.addView(createTopBar())
         content.addView(createTitleRow(), marginParams(top = 28))
+        if (selectionMode) content.addView(createSelectionToolbar(), marginParams(top = 14))
         searchInput = createSearchInput()
         searchInput.setText(searchQuery)
         content.addView(searchInput, marginParams(top = 18))
@@ -344,8 +348,9 @@ class MainActivityActivity : Activity() {
                 MessageFilter.ALL -> true
                 MessageFilter.ADVERTISEMENTS -> message.isAdvertisement == true
                 MessageFilter.KEEP -> message.isAdvertisement == false
+                MessageFilter.STARRED -> isStarred(message.address)
             }
-        }
+        }.sortedWith(compareByDescending<InboxItem> { isPinned(it.address) }.thenByDescending { it.receivedAt })
         container.removeAllViews()
         container.addView(createSectionLabel(filtered.size), marginParams(top = 26, bottom = 4))
         if (filtered.isEmpty()) container.addView(createEmptyState(inbox.isNotEmpty()), marginParams(top = 12))
@@ -429,11 +434,12 @@ class MainActivityActivity : Activity() {
         setPadding(dp(14), dp(14), dp(14), dp(14))
         background = rounded(palette.surface, 22, palette.outline)
         elevation = dp(1).toFloat()
-        setOnClickListener { openConversation(message.address) }
+        setOnClickListener { if (selectionMode) toggleSelected(message.address) else openConversation(message.address) }
         setOnLongClickListener {
-            showConversationFocus(message, this)
+            if (selectionMode) toggleSelected(message.address) else showConversationFocus(message, this)
             true
         }
+        if (message.address in selectedAddresses) background = rounded(palette.brandContainer, 22, palette.brand)
         addView(TextView(this@MainActivityActivity).apply {
             text = initial(message.title)
             gravity = Gravity.CENTER
@@ -442,6 +448,7 @@ class MainActivityActivity : Activity() {
             setTextColor(Color.WHITE)
             background = rounded(avatarColor(message.title), 18)
         }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        if (isStarred(message.address)) addView(label("★", 14f, Color.rgb(245, 183, 0), Typeface.BOLD).apply { gravity = Gravity.CENTER })
         val details = LinearLayout(this@MainActivityActivity).apply { orientation = LinearLayout.VERTICAL }
             details.addView(LinearLayout(this@MainActivityActivity).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -966,7 +973,7 @@ class MainActivityActivity : Activity() {
         val unread: Int
     )
 
-    private enum class MessageFilter(val title: String) { ALL("All"), KEEP("Safe"), ADVERTISEMENTS("Filtered") }
+    private enum class MessageFilter(val title: String) { ALL("All"), KEEP("Safe"), ADVERTISEMENTS("Filtered"), STARRED("Stars") }
 
     private data class Palette(val dark: Boolean) {
         val isLight = !dark
