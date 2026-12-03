@@ -37,6 +37,11 @@ object SmsReactionStore {
                 .maxByOrNull { it.date }
         }.getOrNull() ?: return false
 
+        // Keep the compatibility SMS in the system provider so the reaction
+        // can be reconstructed after MsgGuard is reinstalled. The chat filters it out.
+        runCatching {
+            SystemSmsStore(context.applicationContext).saveIncoming(sender, body)
+        }
         setReaction(context, original.id, parsed.emoji)
         return true
     }
@@ -44,6 +49,36 @@ object SmsReactionStore {
     fun reactionFor(context: Context, messageId: Long): String? =
         context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
             .getString("message_$messageId", null)
+
+    /**
+     * Restores reactions from the SMS compatibility records and removes those
+     * records from the visible transcript. This survives app data loss/reinstall
+     * because the source records live in Android's SMS provider.
+     */
+    fun filterAndRestore(context: Context, messages: List<SmsRecord>): List<SmsRecord> {
+        val visible = mutableListOf<SmsRecord>()
+        messages.forEach { candidate ->
+            val parsed = parse(candidate.body)
+            if (parsed == null ||
+                (candidate.type != android.provider.Telephony.Sms.MESSAGE_TYPE_SENT &&
+                 candidate.type != android.provider.Telephony.Sms.MESSAGE_TYPE_INBOX)
+            ) {
+                visible += candidate
+                return@forEach
+            }
+
+            val quoted = normalize(parsed.quotedMessage)
+            val original = visible.asReversed().firstOrNull { message ->
+                message.isOutgoing() && normalize(message.body) == quoted
+            }
+            if (original == null) {
+                visible += candidate
+            } else {
+                setReaction(context, original.id, parsed.emoji)
+            }
+        }
+        return visible
+    }
 
     fun sendFallback(
         context: Context,
@@ -63,7 +98,7 @@ object SmsReactionStore {
         // This is the legacy SMS wording used by iPhone-to-SMS Tapbacks.
         // An iPhone may still display it as ordinary text; SMS has no native reaction payload.
         val fallback = "$verb “${message.body}”"
-        return SmsGateway(context.applicationContext).sendTransient(destination, fallback).onSuccess {
+        return SmsGateway(context.applicationContext).send(destination, fallback).onSuccess {
             setReaction(context, message.id, emoji)
         }
     }
