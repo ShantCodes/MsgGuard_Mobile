@@ -639,9 +639,21 @@ private inner class MessageAdapter :
     }
 
     private fun showMessageFocusAfterLayout(anchor: View, message: SmsRecord) {
-        if (!::overlayLayer.isInitialized || !anchor.isAttachedToWindow || anchor.width <= 0 || anchor.height <= 0) return
+        if (!::overlayLayer.isInitialized || !anchor.isAttachedToWindow) return
+        if (anchor.width <= 0 || anchor.height <= 0) {
+            anchor.post {
+                if (selectedAnchor === anchor && selectedMessage?.id == message.id) {
+                    showMessageFocusAfterLayout(anchor, message)
+                }
+            }
+            return
+        }
         if (overlayLayer.width <= 0 || overlayLayer.height <= 0) {
-            overlayLayer.post { showMessageFocusAfterLayout(anchor, message) }
+            overlayLayer.post {
+                if (selectedAnchor === anchor && selectedMessage?.id == message.id) {
+                    showMessageFocusAfterLayout(anchor, message)
+                }
+            }
             return
         }
 
