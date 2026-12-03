@@ -460,6 +460,7 @@ class ConversationActivity : Activity() {
 
             loadedMessages.addAll(0, newMessages)
             if (older.size < PAGE_SIZE) hasMoreOlderMessages = false
+            messageAdapter.rememberExistingReactions(newMessages)
 
             messageAdapter.submitMessages(loadedMessages.toList()) {
                 val restoredPosition = if (firstVisible == RecyclerView.NO_POSITION) newMessages.size
@@ -484,6 +485,15 @@ private inner class MessageAdapter :
             animateReactionChanges = false
         }
 
+        fun rememberExistingReactions(items: List<SmsRecord>) {
+            items.forEach { message ->
+                if (!renderedReactions.containsKey(message.id)) {
+                    renderedReactions[message.id] =
+                        SmsReactionStore.reactionFor(this@ConversationActivity, message.id)
+                }
+            }
+        }
+
         fun setEmptyText(value: String) {
             if (emptyText == value) return
             emptyText = value
@@ -495,17 +505,14 @@ private inner class MessageAdapter :
             // model that row as a real item, so use a full refresh to avoid RecyclerView
             // position inconsistencies when switching between the empty and populated states.
             val establishBaseline = !hasReactionBaseline && newMessages.isNotEmpty()
+            if (establishBaseline) {
+                rememberExistingReactions(newMessages)
+                hasReactionBaseline = true
+                animateReactionChanges = true
+            }
             messages = newMessages.toList()
             notifyDataSetChanged()
-            if (establishBaseline) {
-                transcript.post {
-                    hasReactionBaseline = true
-                    animateReactionChanges = true
-                    onCommitted?.invoke()
-                }
-            } else if (onCommitted != null) {
-                transcript.post { onCommitted() }
-            }
+            if (onCommitted != null) transcript.post { onCommitted() }
         }
 
         override fun getItemCount(): Int = maxOf(1, messages.size)
