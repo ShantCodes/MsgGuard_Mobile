@@ -81,7 +81,6 @@ class MainActivityActivity : Activity() {
     private var focusedCard: View? = null
     private var focusImage: ImageView? = null
     private var focusBitmap: Bitmap? = null
-    private var focusStartY = 0f
 
     private val refreshRunnable = Runnable { refreshInbox() }
 
@@ -249,6 +248,7 @@ class MainActivityActivity : Activity() {
         content.addView(createTopBar())
         content.addView(createTitleRow(), marginParams(top = 28))
         searchInput = createSearchInput()
+        searchInput.setText(searchQuery)
         content.addView(searchInput, marginParams(top = 18))
         content.addView(createFilterBar(), marginParams(top = 14))
         val inboxContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -266,6 +266,7 @@ class MainActivityActivity : Activity() {
                 }
             }
         })
+        if (searchQuery.isNotBlank()) performSearch(searchQuery, inboxContent)
         scrollView = ScrollView(this).apply {
             isFillViewport = true
             setBackgroundColor(palette.background)
@@ -574,7 +575,6 @@ class MainActivityActivity : Activity() {
         })
         val targetCenterY = overlayLayer.height * 0.48f
         val dy = targetCenterY - (sourceY + anchor.height / 2f)
-        focusStartY = 0f
 
         val toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
