@@ -238,7 +238,7 @@ class ConversationActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
         ))
-        overlayLayer = FrameLayout(this).apply { visibility = View.GONE }
+        overlayLayer = FrameLayout(this).apply { visibility = View.INVISIBLE }
         screen.addView(overlayLayer, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
@@ -816,7 +816,7 @@ private inner class MessageAdapter :
         overlayLayer.animate().cancel()
         overlayLayer.alpha = 1f
         overlayLayer.removeAllViews()
-        overlayLayer.visibility = View.GONE
+        overlayLayer.visibility = View.INVISIBLE
 
         (selectionToolbar.parent as? ViewGroup)?.removeView(selectionToolbar)
         val toolbarIndex = if (screenContent.childCount > 1) 1 else screenContent.childCount
