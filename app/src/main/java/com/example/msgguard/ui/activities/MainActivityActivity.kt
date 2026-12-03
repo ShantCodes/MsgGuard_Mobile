@@ -586,20 +586,53 @@ class MainActivityActivity : Activity() {
         val targetCenterY = overlayLayer.height * 0.48f
         val dy = targetCenterY - (sourceY + anchor.height / 2f)
 
+        moreMenuExpanded = false
         val toolbar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+            orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             background = rounded(palette.surface, 20, palette.outline)
             elevation = dp(10).toFloat()
             setPadding(dp(8), dp(4), dp(8), dp(4))
-            addView(focusAction("Classify") {
-                clearConversationFocus()
-                showManualClassificationDialog(item)
-            })
-            addView(focusAction("Delete") {
-                clearConversationFocus()
-                confirmDeleteThread(item)
-            })
+            val primary = LinearLayout(this@MainActivityActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                addView(focusAction("Classify") {
+                    clearConversationFocus()
+                    showManualClassificationDialog(item)
+                })
+                addView(focusAction("Delete") {
+                    clearConversationFocus()
+                    confirmDeleteThread(item)
+                })
+                addView(focusAction("More  ⋯") {
+                    moreMenuExpanded = !moreMenuExpanded
+                    val extra = getChildAt(1)
+                    if (extra != null) removeView(extra)
+                    if (moreMenuExpanded) addView(LinearLayout(this@MainActivityActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        addView(focusAction("Select") {
+                            clearConversationFocus()
+                            selectionMode = true
+                            selectedAddresses.clear()
+                            selectedAddresses += item.address
+                            renderInbox()
+                        })
+                        addView(focusAction(if (isStarred(item.address)) "★  Unstar" else "☆  Star") {
+                            toggleStar(item.address)
+                            showUndo("Favorite updated") { toggleStar(item.address); renderInbox() }
+                            renderInbox()
+                            clearConversationFocus()
+                        })
+                        addView(focusAction(if (isPinned(item.address)) "Unpin" else "Pin") {
+                            togglePin(item.address)
+                            showUndo("Pin updated") { togglePin(item.address); renderInbox() }
+                            renderInbox()
+                            clearConversationFocus()
+                        })
+                    })
+                })
+            }
+            addView(primary)
         }
         toolbar.measure(
             View.MeasureSpec.makeMeasureSpec(overlayLayer.width, View.MeasureSpec.AT_MOST),
@@ -627,6 +660,66 @@ class MainActivityActivity : Activity() {
             .start()
         toolbar.alpha = 0f
         toolbar.animate().alpha(1f).setStartDelay(100).setDuration(180).start()
+    }
+
+    private fun createSelectionToolbar(): View = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        background = rounded(palette.surface, 18, palette.outline)
+        setPadding(dp(10), dp(8), dp(10), dp(8))
+        addView(label("${selectedAddresses.size} selected", 14f, palette.text, Typeface.BOLD), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        addView(focusAction("Classify") { bulkClassify() })
+        addView(focusAction("Delete") { confirmBulkDelete() })
+        addView(focusAction("Cancel") { selectionMode = false; selectedAddresses.clear(); renderInbox() })
+    }
+
+    private fun toggleSelected(address: String) {
+        if (!selectedAddresses.add(address)) selectedAddresses.remove(address)
+        if (selectedAddresses.isEmpty()) selectionMode = false
+        renderInbox()
+    }
+
+    private fun bulkClassify() {
+        val targets = selectedAddresses.toList()
+        val choices = arrayOf("Advertisement", "Safe")
+        MaterialAlertDialogBuilder(this).setTitle("Classify ${targets.size} conversations")
+            .setItems(choices) { _, which ->
+                targets.forEach { SmsHistoryStore(this).setManualClassification(it, which == 0) }
+                selectionMode = false; selectedAddresses.clear(); refreshInbox()
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun confirmBulkDelete() {
+        val targets = selectedAddresses.toList()
+        MaterialAlertDialogBuilder(this).setTitle("Delete ${targets.size} conversations?")
+            .setMessage("This will delete all SMS messages in the selected conversations.")
+            .setNegativeButton("Cancel", null).setPositiveButton("Delete") { _, _ ->
+                val store = SystemSmsStore(this)
+                val removed = targets.filter { store.deleteThread(it) }
+                selectionMode = false; selectedAddresses.clear(); refreshInbox()
+                if (removed.isNotEmpty()) showUndo("Deleted ${removed.size} conversations") {
+                    Toast.makeText(this, "Deleted SMS conversations cannot be restored from MsgGuard.", Toast.LENGTH_LONG).show()
+                }
+            }.show()
+    }
+
+    private fun starPrefs() = getSharedPreferences("inbox_favorites", MODE_PRIVATE)
+    private fun isStarred(address: String) = starPrefs().getStringSet("stars", emptySet())?.contains(address) == true
+    private fun isPinned(address: String) = starPrefs().getStringSet("pins", emptySet())?.contains(address) == true
+    private fun toggleStar(address: String) {
+        val values = starPrefs().getStringSet("stars", emptySet())?.toMutableSet() ?: mutableSetOf()
+        if (!values.add(address)) values.remove(address)
+        starPrefs().edit().putStringSet("stars", values).apply()
+    }
+    private fun togglePin(address: String) {
+        val values = starPrefs().getStringSet("pins", emptySet())?.toMutableSet() ?: mutableSetOf()
+        if (!values.add(address)) values.remove(address)
+        starPrefs().edit().putStringSet("pins", values).apply()
+    }
+    private fun showUndo(message: String, undo: () -> Unit) {
+        com.google.android.material.snackbar.Snackbar.make(
+            findViewById(android.R.id.content), message, com.google.android.material.snackbar.Snackbar.LENGTH_LONG
+        ).setAction("Undo") { undo() }.show()
     }
 
     private fun focusAction(title: String, action: () -> Unit) = TextView(this).apply {
