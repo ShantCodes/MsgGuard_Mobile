@@ -7,6 +7,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.database.ContentObserver
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -21,10 +23,12 @@ import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.ImageButton
 import android.widget.LinearLayout
-import android.widget.PopupWindow
 import android.widget.TextView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -64,7 +68,13 @@ class ConversationActivity : Activity() {
     private lateinit var headerView: LinearLayout
     private lateinit var selectionToolbar: LinearLayout
     private var selectedMessage: SmsRecord? = null
-    private var reactionPopup: PopupWindow? = null
+    private lateinit var screenContent: LinearLayout
+    private lateinit var overlayLayer: FrameLayout
+    private var focusImage: ImageView? = null
+    private var focusBitmap: Bitmap? = null
+    private var selectedAnchor: View? = null
+    private var focusStartX = 0f
+    private var focusStartY = 0f
     private lateinit var transcript: RecyclerView
     private lateinit var layoutManager: LinearLayoutManager
     private lateinit var messageAdapter: MessageAdapter
@@ -172,11 +182,13 @@ class ConversationActivity : Activity() {
 
     private fun buildScreen() {
         configureSystemBars()
+        val screen = FrameLayout(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(16), dp(18), dp(18))
             setBackgroundColor(colors.background)
         }
+        screenContent = root
         headerView = createHeader()
         selectionToolbar = createSelectionToolbar().apply { visibility = View.GONE }
         root.addView(headerView)
@@ -222,7 +234,16 @@ class ConversationActivity : Activity() {
         }
         root.addView(transcript, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(createComposer(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        setContentView(root)
+        screen.addView(root, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+        overlayLayer = FrameLayout(this).apply { visibility = View.GONE }
+        screen.addView(overlayLayer, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+        setContentView(screen)
     }
 
     private fun createHeader() = LinearLayout(this).apply {
@@ -528,7 +549,7 @@ private inner class MessageAdapter :
             row.gravity = Gravity.CENTER_VERTICAL or if (outgoing) Gravity.RIGHT else Gravity.LEFT
             row.requestLayout()
             holder.itemView.setOnLongClickListener {
-                showMessageActions(message, holder.itemView)
+                showMessageActions(message, holder.bubble ?: holder.itemView)
                 true
             }
         }
@@ -612,32 +633,118 @@ private inner class MessageAdapter :
     }
 
     private fun showMessageActions(message: SmsRecord, anchor: View) {
+        if (selectedMessage != null) finishMessageFocus()
+
         selectedMessage = message
-        headerView.visibility = View.GONE
+        selectedAnchor = anchor
         selectionToolbar.visibility = View.VISIBLE
-        showReactionPicker(message, anchor)
+        showMessageFocus(anchor, message)
     }
 
-    private fun clearMessageSelection() {
-        reactionPopup?.dismiss()
-        reactionPopup = null
-        selectedMessage = null
-        if (::headerView.isInitialized) headerView.visibility = View.VISIBLE
-        if (::selectionToolbar.isInitialized) selectionToolbar.visibility = View.GONE
-    }
+    private fun showMessageFocus(anchor: View, message: SmsRecord) {
+        if (!::overlayLayer.isInitialized || anchor.width <= 0 || anchor.height <= 0) return
 
-    private fun showReactionPicker(message: SmsRecord, anchor: View) {
-        reactionPopup?.dismiss()
-        val emojis = arrayOf("👍", "❤️", "😂", "‼️", "❓", "👎")
-        val picker = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            background = rounded(colors.surface, 28, colors.outline)
-            elevation = dp(12).toFloat()
-            setPadding(dp(8), dp(6), dp(8), dp(6))
+        val bitmap = Bitmap.createBitmap(anchor.width, anchor.height, Bitmap.Config.ARGB_8888)
+        anchor.draw(Canvas(bitmap))
+        focusBitmap = bitmap
+        anchor.alpha = 0f
+
+        val scrim = View(this).apply {
+            setBackgroundColor(Color.BLACK)
+            alpha = 0f
+            setOnClickListener { clearMessageSelection() }
         }
+        overlayLayer.removeAllViews()
+        overlayLayer.addView(scrim, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+
+        val image = ImageView(this).apply {
+            setImageBitmap(bitmap)
+            scaleType = ImageView.ScaleType.FIT_XY
+            setOnClickListener { clearMessageSelection() }
+        }
+        focusImage = image
+
+        val location = IntArray(2)
+        val overlayLocation = IntArray(2)
+        anchor.getLocationInWindow(location)
+        overlayLayer.getLocationInWindow(overlayLocation)
+        val sourceX = (location[0] - overlayLocation[0]).toFloat()
+        val sourceY = (location[1] - overlayLocation[1]).toFloat()
+
+        overlayLayer.addView(image, FrameLayout.LayoutParams(anchor.width, anchor.height))
+        image.translationX = sourceX
+        image.translationY = sourceY
+
+        // Keep the selected message centered while the background dims around it.
+        val availableWidth = (overlayLayer.width - dp(48)).coerceAtLeast(dp(120))
+        val targetWidth = minOf((anchor.width * 1.06f).toInt(), availableWidth)
+        val targetHeight = (anchor.height * targetWidth.toFloat() / anchor.width).toInt()
+        val targetScaleX = targetWidth.toFloat() / anchor.width
+        val targetScaleY = targetHeight.toFloat() / anchor.height
+        val targetCenterX = overlayLayer.width / 2f
+        val targetCenterY = overlayLayer.height * 0.48f
+        val sourceCenterX = sourceX + anchor.width / 2f
+        val sourceCenterY = sourceY + anchor.height / 2f
+
+        // Move the existing toolbar above the dim layer so its actions stay prominent.
+        (selectionToolbar.parent as? ViewGroup)?.removeView(selectionToolbar)
+        overlayLayer.addView(selectionToolbar, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP
+        ).apply {
+            leftMargin = dp(18)
+            rightMargin = dp(18)
+            topMargin = dp(8)
+        })
+
+        val picker = createReactionPicker(message)
+        picker.measure(
+            View.MeasureSpec.makeMeasureSpec(overlayLayer.width, View.MeasureSpec.AT_MOST),
+            View.MeasureSpec.makeMeasureSpec(overlayLayer.height, View.MeasureSpec.AT_MOST)
+        )
+        val pickerWidth = picker.measuredWidth
+        val pickerHeight = picker.measuredHeight
+        val targetTop = targetCenterY - targetHeight / 2f
+        overlayLayer.addView(picker, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply {
+            leftMargin = ((overlayLayer.width - pickerWidth) / 2).coerceAtLeast(dp(8))
+            topMargin = (targetTop - pickerHeight - dp(14)).toInt().coerceAtLeast(dp(64))
+        })
+
+        overlayLayer.visibility = View.VISIBLE
+        scrim.animate().alpha(0.62f).setDuration(180).start()
+        val dx = targetCenterX - sourceCenterX
+        val dy = targetCenterY - sourceCenterY
+        focusStartX = sourceX
+        focusStartY = sourceY
+
+        image.animate()
+            .translationXBy(dx)
+            .translationYBy(dy)
+            .scaleX(targetScaleX)
+            .scaleY(targetScaleY)
+            .setDuration(260)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+        picker.alpha = 0f
+        picker.animate().alpha(1f).setStartDelay(100).setDuration(180).start()
+    }
+
+    private fun createReactionPicker(message: SmsRecord) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER
+        background = rounded(colors.surface, 28, colors.outline)
+        elevation = dp(12).toFloat()
+        setPadding(dp(8), dp(6), dp(8), dp(6))
+        val emojis = arrayOf("👍", "❤️", "😂", "‼️", "❓", "👎")
         emojis.forEach { emoji ->
-            picker.addView(TextView(this).apply {
+            addView(TextView(this@ConversationActivity).apply {
                 text = emoji
                 textSize = 25f
                 gravity = Gravity.CENTER
@@ -661,23 +768,57 @@ private inner class MessageAdapter :
                 }
             }, LinearLayout.LayoutParams(dp(42), dp(42)))
         }
-        reactionPopup = PopupWindow(
-            picker,
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            true
-        ).apply {
-            isOutsideTouchable = true
-            setBackgroundDrawable(rounded(Color.TRANSPARENT, 28))
-            setOnDismissListener {
-                reactionPopup = null
-                selectedMessage = null
-                if (::headerView.isInitialized) headerView.visibility = View.VISIBLE
-                if (::selectionToolbar.isInitialized) selectionToolbar.visibility = View.GONE
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) elevation = dp(12).toFloat()
+    }
+
+    private fun clearMessageSelection() {
+        if (!::overlayLayer.isInitialized || overlayLayer.visibility != View.VISIBLE) {
+            restoreSelectionState()
+            return
         }
-        reactionPopup?.showAsDropDown(anchor, 0, -dp(58), Gravity.CENTER_HORIZONTAL)
+
+        val image = focusImage
+        if (image == null) {
+            finishMessageFocus()
+            return
+        }
+
+        image.animate().cancel()
+        image.animate()
+            .translationX(focusStartX)
+            .translationY(focusStartY)
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(200)
+            .setInterpolator(DecelerateInterpolator())
+            .withEndAction { finishMessageFocus() }
+            .start()
+
+        overlayLayer.animate().alpha(0.0f).setDuration(200).start()
+    }
+
+    private fun finishMessageFocus() {
+        selectedAnchor?.alpha = 1f
+        focusImage?.setImageDrawable(null)
+        focusImage = null
+        focusBitmap?.recycle()
+        focusBitmap = null
+        overlayLayer.animate().cancel()
+        overlayLayer.alpha = 1f
+        overlayLayer.removeAllViews()
+        overlayLayer.visibility = View.GONE
+
+        (selectionToolbar.parent as? ViewGroup)?.removeView(selectionToolbar)
+        val toolbarIndex = if (screenContent.childCount > 1) 1 else screenContent.childCount
+        screenContent.addView(selectionToolbar, toolbarIndex)
+        restoreSelectionState()
+    }
+
+    private fun restoreSelectionState() {
+        selectedAnchor?.alpha = 1f
+        selectedAnchor = null
+        selectedMessage = null
+        if (::headerView.isInitialized) headerView.visibility = View.VISIBLE
+        if (::selectionToolbar.isInitialized) selectionToolbar.visibility = View.GONE
     }
 
     private fun confirmDelete(message: SmsRecord) {
