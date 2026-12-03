@@ -606,7 +606,7 @@ private inner class MessageAdapter :
             setPadding(0, dp(4), 0, 0)
         })
         setOnLongClickListener {
-            showMessageActions(message)
+            showMessageActions(message, this)
             true
         }
     }
