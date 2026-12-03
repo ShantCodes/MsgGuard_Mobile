@@ -34,6 +34,9 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
+import android.transition.AutoTransition
+import android.transition.TransitionManager
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
@@ -84,6 +87,9 @@ class MainActivityActivity : Activity() {
     private lateinit var overlayLayer: FrameLayout
     private var focusedConversation: InboxItem? = null
     private var focusedCard: View? = null
+    private var moreMenuExpanded = false
+    private var selectionMode = false
+    private val selectedAddresses = linkedSetOf<String>()
     private var focusImage: ImageView? = null
     private var focusBitmap: Bitmap? = null
 
@@ -252,6 +258,7 @@ class MainActivityActivity : Activity() {
         }
         content.addView(createTopBar())
         content.addView(createTitleRow(), marginParams(top = 28))
+        if (selectionMode) content.addView(createSelectionToolbar(), marginParams(top = 14))
         searchInput = createSearchInput()
         searchInput.setText(searchQuery)
         content.addView(searchInput, marginParams(top = 18))
@@ -344,8 +351,9 @@ class MainActivityActivity : Activity() {
                 MessageFilter.ALL -> true
                 MessageFilter.ADVERTISEMENTS -> message.isAdvertisement == true
                 MessageFilter.KEEP -> message.isAdvertisement == false
+                MessageFilter.STARRED -> isStarred(message.address)
             }
-        }
+        }.sortedWith(compareByDescending<InboxItem> { isPinned(it.address) }.thenByDescending { it.receivedAt })
         container.removeAllViews()
         container.addView(createSectionLabel(filtered.size), marginParams(top = 26, bottom = 4))
         if (filtered.isEmpty()) container.addView(createEmptyState(inbox.isNotEmpty()), marginParams(top = 12))
@@ -429,11 +437,12 @@ class MainActivityActivity : Activity() {
         setPadding(dp(14), dp(14), dp(14), dp(14))
         background = rounded(palette.surface, 22, palette.outline)
         elevation = dp(1).toFloat()
-        setOnClickListener { openConversation(message.address) }
+        setOnClickListener { if (selectionMode) toggleSelected(message.address) else openConversation(message.address) }
         setOnLongClickListener {
-            showConversationFocus(message, this)
+            if (selectionMode) toggleSelected(message.address) else showConversationFocus(message, this)
             true
         }
+        if (message.address in selectedAddresses) background = rounded(palette.brandContainer, 22, palette.brand)
         addView(TextView(this@MainActivityActivity).apply {
             text = initial(message.title)
             gravity = Gravity.CENTER
@@ -442,6 +451,7 @@ class MainActivityActivity : Activity() {
             setTextColor(Color.WHITE)
             background = rounded(avatarColor(message.title), 18)
         }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        if (isStarred(message.address)) addView(label("★", 14f, Color.rgb(245, 183, 0), Typeface.BOLD).apply { gravity = Gravity.CENTER })
         val details = LinearLayout(this@MainActivityActivity).apply { orientation = LinearLayout.VERTICAL }
             details.addView(LinearLayout(this@MainActivityActivity).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -579,32 +589,117 @@ class MainActivityActivity : Activity() {
         val targetCenterY = overlayLayer.height * 0.48f
         val dy = targetCenterY - (sourceY + anchor.height / 2f)
 
-        val toolbar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+        moreMenuExpanded = false
+        lateinit var toolbar: LinearLayout
+        toolbar = LinearLayout(this).apply {
+            val menuContainer = this
+            orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            background = rounded(palette.surface, 20, palette.outline)
-            elevation = dp(10).toFloat()
-            setPadding(dp(8), dp(4), dp(8), dp(4))
-            addView(focusAction("Classify") {
-                clearConversationFocus()
-                showManualClassificationDialog(item)
-            })
-            addView(focusAction("Delete") {
-                clearConversationFocus()
-                confirmDeleteThread(item)
-            })
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                if (palette.dark) intArrayOf(
+                    Color.argb(238, 43, 49, 62),
+                    Color.argb(224, 25, 30, 42)
+                ) else intArrayOf(
+                    Color.argb(238, 255, 255, 255),
+                    Color.argb(222, 239, 245, 255)
+                )
+            ).apply {
+                cornerRadius = dp(22).toFloat()
+            }
+            elevation = dp(16).toFloat()
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+
+            fun animateMenuChange(change: () -> Unit) {
+                val transition = AutoTransition().apply {
+                    duration = 360
+                    interpolator = DecelerateInterpolator(1.25f)
+                }
+                TransitionManager.beginDelayedTransition(menuContainer, transition)
+                change()
+            }
+
+            var expandedMenu: String? = null
+
+            fun showSubmenu(kind: String?) {
+                animateMenuChange {
+                    expandedMenu = kind
+                    moreMenuExpanded = kind == "more"
+                    menuContainer.removeAllViews()
+
+                    if (kind == null) {
+                        val primary = LinearLayout(this@MainActivityActivity).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER
+                            addView(focusAction("Classify") { showSubmenu("classify") })
+                            addView(focusAction("Delete") {
+                                clearConversationFocus()
+                                confirmDeleteThread(item)
+                            })
+                            addView(focusAction("More  ⋯") { showSubmenu("more") })
+                        }
+                        menuContainer.addView(primary)
+                    } else {
+                        val submenu = LinearLayout(this@MainActivityActivity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            gravity = Gravity.CENTER
+                            addView(focusAction("‹  Back") { showSubmenu(null) }.apply {
+                                textSize = 13f
+                                setTextColor(palette.textSecondary)
+                            })
+                            if (kind == "classify") {
+                                addView(focusAction("Advertisement") {
+                                    SmsHistoryStore(this@MainActivityActivity).setManualClassification(item.address, true)
+                                    clearConversationFocus()
+                                    mainHandler.postDelayed({ refreshInbox() }, 230)
+                                })
+                                addView(focusAction("Safe") {
+                                    SmsHistoryStore(this@MainActivityActivity).setManualClassification(item.address, false)
+                                    clearConversationFocus()
+                                    mainHandler.postDelayed({ refreshInbox() }, 230)
+                                })
+                            } else {
+                                addView(focusAction("Select") {
+                                    clearConversationFocus()
+                                    selectionMode = true
+                                    selectedAddresses.clear()
+                                    selectedAddresses += item.address
+                                    renderInbox()
+                                })
+                                addView(focusAction(if (isStarred(item.address)) "★  Unstar" else "☆  Star") {
+                                    toggleStar(item.address)
+                                    showUndo("Favorite updated") { toggleStar(item.address); renderInbox() }
+                                    clearConversationFocus()
+                                    mainHandler.postDelayed({ renderInbox() }, 230)
+                                })
+                                addView(focusAction(if (isPinned(item.address)) "Unpin" else "Pin") {
+                                    togglePin(item.address)
+                                    showUndo("Pin updated") { togglePin(item.address); renderInbox() }
+                                    clearConversationFocus()
+                                    mainHandler.postDelayed({ renderInbox() }, 230)
+                                })
+                            }
+                        }
+                        menuContainer.addView(submenu)
+                        submenu.alpha = 0f
+                        submenu.translationY = dp(7).toFloat()
+                        submenu.animate()
+                            .alpha(1f)
+                            .translationY(0f)
+                            .setDuration(300)
+                            .setInterpolator(DecelerateInterpolator(1.4f))
+                            .start()
+                    }
+                }
+            }
+
+            showSubmenu(null)
         }
-        toolbar.measure(
-            View.MeasureSpec.makeMeasureSpec(overlayLayer.width, View.MeasureSpec.AT_MOST),
-            View.MeasureSpec.makeMeasureSpec(overlayLayer.height, View.MeasureSpec.AT_MOST)
-        )
-        val toolbarLeft = ((sourceX + anchor.width / 2f - toolbar.measuredWidth / 2f).toInt())
-            .coerceIn(dp(8), (overlayLayer.width - toolbar.measuredWidth - dp(8)).coerceAtLeast(dp(8)))
         overlayLayer.addView(toolbar, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply {
-            leftMargin = toolbarLeft
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             topMargin = (targetCenterY + anchor.height / 2f + dp(14)).toInt()
         })
 
@@ -620,6 +715,66 @@ class MainActivityActivity : Activity() {
             .start()
         toolbar.alpha = 0f
         toolbar.animate().alpha(1f).setStartDelay(100).setDuration(180).start()
+    }
+
+    private fun createSelectionToolbar(): View = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        background = rounded(palette.surface, 18, palette.outline)
+        setPadding(dp(10), dp(8), dp(10), dp(8))
+        addView(label("${selectedAddresses.size} selected", 14f, palette.text, Typeface.BOLD), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        addView(focusAction("Classify") { bulkClassify() })
+        addView(focusAction("Delete") { confirmBulkDelete() })
+        addView(focusAction("Cancel") { selectionMode = false; selectedAddresses.clear(); renderInbox() })
+    }
+
+    private fun toggleSelected(address: String) {
+        if (!selectedAddresses.add(address)) selectedAddresses.remove(address)
+        if (selectedAddresses.isEmpty()) selectionMode = false
+        renderInbox()
+    }
+
+    private fun bulkClassify() {
+        val targets = selectedAddresses.toList()
+        val choices = arrayOf("Advertisement", "Safe")
+        MaterialAlertDialogBuilder(this).setTitle("Classify ${targets.size} conversations")
+            .setItems(choices) { _, which ->
+                targets.forEach { SmsHistoryStore(this).setManualClassification(it, which == 0) }
+                selectionMode = false; selectedAddresses.clear(); refreshInbox()
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun confirmBulkDelete() {
+        val targets = selectedAddresses.toList()
+        MaterialAlertDialogBuilder(this).setTitle("Delete ${targets.size} conversations?")
+            .setMessage("This will delete all SMS messages in the selected conversations.")
+            .setNegativeButton("Cancel", null).setPositiveButton("Delete") { _, _ ->
+                val store = SystemSmsStore(this)
+                val removed = targets.filter { store.deleteThread(it) }
+                selectionMode = false; selectedAddresses.clear(); refreshInbox()
+                if (removed.isNotEmpty()) showUndo("Deleted ${removed.size} conversations") {
+                    Toast.makeText(this, "Deleted SMS conversations cannot be restored from MsgGuard.", Toast.LENGTH_LONG).show()
+                }
+            }.show()
+    }
+
+    private fun starPrefs() = getSharedPreferences("inbox_favorites", MODE_PRIVATE)
+    private fun isStarred(address: String) = starPrefs().getStringSet("stars", emptySet())?.contains(address) == true
+    private fun isPinned(address: String) = starPrefs().getStringSet("pins", emptySet())?.contains(address) == true
+    private fun toggleStar(address: String) {
+        val values = starPrefs().getStringSet("stars", emptySet())?.toMutableSet() ?: mutableSetOf()
+        if (!values.add(address)) values.remove(address)
+        starPrefs().edit().putStringSet("stars", values).apply()
+    }
+    private fun togglePin(address: String) {
+        val values = starPrefs().getStringSet("pins", emptySet())?.toMutableSet() ?: mutableSetOf()
+        if (!values.add(address)) values.remove(address)
+        starPrefs().edit().putStringSet("pins", values).apply()
+    }
+    private fun showUndo(message: String, undo: () -> Unit) {
+        com.google.android.material.snackbar.Snackbar.make(
+            findViewById(android.R.id.content), message, com.google.android.material.snackbar.Snackbar.LENGTH_LONG
+        ).setAction("Undo") { undo() }.show()
     }
 
     private fun focusAction(title: String, action: () -> Unit) = TextView(this).apply {
@@ -966,7 +1121,7 @@ class MainActivityActivity : Activity() {
         val unread: Int
     )
 
-    private enum class MessageFilter(val title: String) { ALL("All"), KEEP("Safe"), ADVERTISEMENTS("Filtered") }
+    private enum class MessageFilter(val title: String) { ALL("All"), KEEP("Safe"), ADVERTISEMENTS("Filtered"), STARRED("Stars") }
 
     private data class Palette(val dark: Boolean) {
         val isLight = !dark
