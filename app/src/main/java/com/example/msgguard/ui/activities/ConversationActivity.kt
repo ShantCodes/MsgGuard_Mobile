@@ -530,15 +530,16 @@ private inner class MessageAdapter :
             }
             surface.addView(body)
             surface.addView(time)
-            bubble.addView(surface)
+            bubble.addView(surface, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
             bubble.addView(reaction, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(3) })
-            // Give the bubble container the full row width. Its children remain
-            // wrap-content and are aligned left/right, so long RTL text can wrap
-            // naturally instead of collapsing into a character-wide column.
+            // Keep each message bubble content-sized and let the row align it
+            // to the sender's side. This preserves the original chat appearance.
             row.addView(bubble, LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ))
             return MessageViewHolder(row, bubble, surface, body, time, reaction)
         }
