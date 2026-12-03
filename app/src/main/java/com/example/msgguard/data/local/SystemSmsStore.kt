@@ -54,6 +54,26 @@ class SystemSmsStore(private val context: Context) {
         return grouped.values.map { it.toThread() }.sortedByDescending { it.date }
     }
 
+    /** Searches recent SMS bodies and addresses for the inbox-wide search UI. */
+    fun searchMessages(query: String, limit: Int = 100): List<SmsRecord> {
+        val term = query.trim()
+        if (term.isBlank()) return emptyList()
+        val pattern = "%$term%"
+        val messages = mutableListOf<SmsRecord>()
+        resolver.query(
+            Telephony.Sms.CONTENT_URI,
+            PROJECTION,
+            "${Telephony.Sms.BODY} LIKE ? OR ${Telephony.Sms.ADDRESS} LIKE ?",
+            arrayOf(pattern, pattern),
+            "${Telephony.Sms.DATE} DESC"
+        )?.use { cursor ->
+            while (cursor.moveToNext() && messages.size < limit) {
+                messages += cursor.toRecord()
+            }
+        }
+        return messages
+    }
+
     fun loadConversation(address: String): List<SmsRecord> {
         if (address.isBlank()) return emptyList()
         val messages = mutableListOf<SmsRecord>()
