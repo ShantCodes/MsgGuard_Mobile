@@ -536,9 +536,21 @@ class MainActivityActivity : Activity() {
     }
 
     private fun showConversationFocusAfterLayout(item: InboxItem, anchor: View) {
-        if (!anchor.isAttachedToWindow || anchor.width <= 0 || anchor.height <= 0) return
+        if (!anchor.isAttachedToWindow) return
+        if (anchor.width <= 0 || anchor.height <= 0) {
+            anchor.post {
+                if (focusedCard === anchor && focusedConversation?.address == item.address) {
+                    showConversationFocusAfterLayout(item, anchor)
+                }
+            }
+            return
+        }
         if (overlayLayer.width <= 0 || overlayLayer.height <= 0) {
-            overlayLayer.post { showConversationFocusAfterLayout(item, anchor) }
+            overlayLayer.post {
+                if (focusedCard === anchor && focusedConversation?.address == item.address) {
+                    showConversationFocusAfterLayout(item, anchor)
+                }
+            }
             return
         }
         val bitmap = Bitmap.createBitmap(anchor.width, anchor.height, Bitmap.Config.ARGB_8888)
