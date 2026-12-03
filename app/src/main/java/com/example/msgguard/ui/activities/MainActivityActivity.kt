@@ -18,9 +18,14 @@ import android.content.res.ColorStateList
 import android.database.ContentObserver
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.PixelFormat
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.Drawable
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -363,16 +368,14 @@ class MainActivityActivity : Activity() {
         addView(label("MsgGuard", 20f, palette.text, Typeface.BOLD).apply { setPadding(dp(12), 0, 0, 0) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         addView(ImageButton(this@MainActivityActivity).apply {
             contentDescription = "New message"
-            setImageResource(android.R.drawable.ic_menu_edit)
-            imageTintList = ColorStateList.valueOf(Color.WHITE)
+            setImageDrawable(iosIcon("compose", Color.WHITE))
             background = rounded(palette.brand, 18)
             setPadding(dp(10), dp(10), dp(10), dp(10))
             setOnClickListener { openConversation("") }
         }, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(8) })
         addView(ImageButton(this@MainActivityActivity).apply {
             contentDescription = "Open settings"
-            setImageResource(android.R.drawable.ic_menu_preferences)
-            imageTintList = ColorStateList.valueOf(palette.textSecondary)
+            setImageDrawable(iosIcon("settings", palette.textSecondary))
             background = rounded(palette.surfaceVariant, 18)
             setPadding(dp(10), dp(10), dp(10), dp(10))
             setOnClickListener { showSettings() }
@@ -886,6 +889,59 @@ class MainActivityActivity : Activity() {
         textSize = size
         setTextColor(color)
         setTypeface(Typeface.DEFAULT, style)
+    }
+
+    private fun iosIcon(symbol: String, color: Int): Drawable = object : Drawable() {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color
+            style = Paint.Style.STROKE
+            strokeWidth = 1.8f
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+
+        override fun draw(canvas: Canvas) {
+            val bounds = bounds
+            val save = canvas.save()
+            canvas.translate(bounds.left.toFloat(), bounds.top.toFloat())
+            canvas.scale(bounds.width() / 24f, bounds.height() / 24f)
+
+            when (symbol) {
+                "compose" -> {
+                    canvas.drawRoundRect(RectF(4f, 4f, 17f, 20f), 2f, 2f, paint)
+                    val pencil = Path().apply {
+                        moveTo(8f, 16f)
+                        lineTo(17.5f, 6.5f)
+                        lineTo(20f, 9f)
+                        lineTo(10.5f, 18.5f)
+                        lineTo(7.5f, 19.5f)
+                        close()
+                    }
+                    canvas.drawPath(pencil, paint)
+                }
+                "settings" -> {
+                    canvas.drawCircle(12f, 12f, 6.7f, paint)
+                    canvas.drawCircle(12f, 12f, 2.6f, paint)
+                    for (angle in 0 until 360 step 45) {
+                        val radians = Math.toRadians(angle.toDouble())
+                        val x1 = 12f + (8.2 * kotlin.math.cos(radians)).toFloat()
+                        val y1 = 12f + (8.2 * kotlin.math.sin(radians)).toFloat()
+                        val x2 = 12f + (10.4 * kotlin.math.cos(radians)).toFloat()
+                        val y2 = 12f + (10.4 * kotlin.math.sin(radians)).toFloat()
+                        canvas.drawLine(x1, y1, x2, y2, paint)
+                    }
+                }
+            }
+
+            canvas.restoreToCount(save)
+        }
+
+        override fun setAlpha(alpha: Int) { paint.alpha = alpha }
+        override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) { paint.colorFilter = colorFilter }
+        @Deprecated("Deprecated in Android")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+        override fun getIntrinsicWidth(): Int = dp(24)
+        override fun getIntrinsicHeight(): Int = dp(24)
     }
 
     private fun rounded(color: Int, radius: Int, strokeColor: Int? = null) = GradientDrawable().apply {
