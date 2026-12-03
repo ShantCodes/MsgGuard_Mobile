@@ -632,13 +632,10 @@ private inner class MessageAdapter :
         selectedMessage = message
         selectedAnchor = anchor
         selectionToolbar.visibility = View.VISIBLE
-        // Wait until the pressed row and the overlay have completed their first layout.
-        // On the first long-press Android may still be resolving RecyclerView/inset positions.
-        anchor.post {
-            if (selectedAnchor === anchor && selectedMessage?.id == message.id) {
-                showMessageFocusAfterLayout(anchor, message)
-            }
-        }
+        // A long-press is delivered only after this row has been laid out.
+        // Start the focus effect immediately; the focus method itself waits only
+        // if the full-screen overlay has not completed layout yet.
+        showMessageFocusAfterLayout(anchor, message)
     }
 
     private fun showMessageFocusAfterLayout(anchor: View, message: SmsRecord) {
