@@ -75,6 +75,7 @@ class ConversationActivity : Activity() {
     private lateinit var headerView: LinearLayout
     private lateinit var selectionToolbar: LinearLayout
     private var selectedMessage: SmsRecord? = null
+    private var pendingReactionAnimationMessageId: Long? = null
     private lateinit var screenContent: LinearLayout
     private lateinit var overlayLayer: FrameLayout
     private var focusImage: ImageView? = null
@@ -494,6 +495,26 @@ private inner class MessageAdapter :
             }
         }
 
+        fun prepareReactionAnimation(messageId: Long) {
+            // The chat row is hidden behind the focus snapshot while the picker
+            // is open. Mark the new value as known so binding won't animate invisibly.
+            renderedReactions[messageId] =
+                SmsReactionStore.reactionFor(this@ConversationActivity, messageId)
+        }
+
+        fun animateReactionForMessage(messageId: Long) {
+            val position = messages.indexOfFirst { it.id == messageId }
+            if (position == -1) return
+            val holder = transcript.findViewHolderForAdapterPosition(position) as? MessageViewHolder ?: return
+            val badge = holder.reaction ?: return
+            val surface = holder.surface ?: return
+            val reaction = SmsReactionStore.reactionFor(this@ConversationActivity, messageId)
+            if (reaction.isNullOrBlank()) return
+            badge.text = reaction
+            badge.visibility = View.VISIBLE
+            animateReactionBadge(badge, surface)
+        }
+
         fun setEmptyText(value: String) {
             if (emptyText == value) return
             emptyText = value
@@ -888,6 +909,8 @@ private inner class MessageAdapter :
                     }
                     SmsReactionStore.sendFallback(this@ConversationActivity, destination, message, emoji)
                         .onSuccess {
+                            messageAdapter.prepareReactionAnimation(message.id)
+                            pendingReactionAnimationMessageId = message.id
                             refreshMessages()
                             Toast.makeText(this@ConversationActivity, "Reaction sent as an SMS text fallback.", Toast.LENGTH_LONG).show()
                         }
@@ -941,6 +964,16 @@ private inner class MessageAdapter :
         val toolbarIndex = if (screenContent.childCount > 1) 1 else screenContent.childCount
         screenContent.addView(selectionToolbar, toolbarIndex)
         restoreSelectionState()
+
+        // Play the reaction animation only after the focus snapshot is gone,
+        // otherwise the actual RecyclerView bubble is hidden underneath it.
+        val messageId = pendingReactionAnimationMessageId
+        pendingReactionAnimationMessageId = null
+        if (messageId != null) {
+            transcript.post {
+                messageAdapter.animateReactionForMessage(messageId)
+            }
+        }
     }
 
     private fun restoreSelectionState() {
