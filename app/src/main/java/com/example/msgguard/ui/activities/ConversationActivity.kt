@@ -595,7 +595,7 @@ private inner class MessageAdapter :
                 }
                 SmsReactionStore.sendFallback(this, destination, message, emojis[which])
                     .onSuccess {
-                        messageAdapter.notifyDataSetChanged()
+                        refreshMessages()
                         Toast.makeText(this, "Reaction sent as an SMS text fallback.", Toast.LENGTH_LONG).show()
                     }
                     .onFailure { error ->
