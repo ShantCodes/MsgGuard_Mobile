@@ -34,6 +34,9 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
+import android.transition.AutoTransition
+import android.transition.TransitionManager
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
@@ -594,44 +597,85 @@ class MainActivityActivity : Activity() {
             background = rounded(palette.surface, 20, palette.outline)
             elevation = dp(10).toFloat()
             setPadding(dp(8), dp(4), dp(8), dp(4))
+
+            fun animateMenuChange(change: () -> Unit) {
+                val transition = AutoTransition().apply {
+                    duration = 340
+                    interpolator = OvershootInterpolator(0.55f)
+                }
+                TransitionManager.beginDelayedTransition(toolbar, transition)
+                change()
+            }
+
+            fun showSubmenu(kind: String?) {
+                animateMenuChange {
+                    val old = toolbar.getChildAt(1)
+                    if (old != null) toolbar.removeView(old)
+                    moreMenuExpanded = kind == "more"
+                    if (kind != null) {
+                        val submenu = LinearLayout(this@MainActivityActivity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            gravity = Gravity.CENTER
+                            alpha = 0f
+                            translationY = -dp(5).toFloat()
+                            addView(label(if (kind == "classify") "Choose a category" else "More options", 12f, palette.textSecondary, Typeface.BOLD).apply {
+                                gravity = Gravity.CENTER
+                                setPadding(dp(12), dp(8), dp(12), dp(4))
+                            })
+                            if (kind == "classify") {
+                                addView(focusAction("Advertisement") {
+                                    SmsHistoryStore(this@MainActivityActivity).setManualClassification(item.address, true)
+                                    clearConversationFocus()
+                                    mainHandler.postDelayed({ refreshInbox() }, 230)
+                                })
+                                addView(focusAction("Safe") {
+                                    SmsHistoryStore(this@MainActivityActivity).setManualClassification(item.address, false)
+                                    clearConversationFocus()
+                                    mainHandler.postDelayed({ refreshInbox() }, 230)
+                                })
+                            } else {
+                                addView(focusAction("Select") {
+                                    clearConversationFocus()
+                                    selectionMode = true
+                                    selectedAddresses.clear()
+                                    selectedAddresses += item.address
+                                    renderInbox()
+                                })
+                                addView(focusAction(if (isStarred(item.address)) "★  Unstar" else "☆  Star") {
+                                    toggleStar(item.address)
+                                    showUndo("Favorite updated") { toggleStar(item.address); renderInbox() }
+                                    clearConversationFocus()
+                                    mainHandler.postDelayed({ renderInbox() }, 230)
+                                })
+                                addView(focusAction(if (isPinned(item.address)) "Unpin" else "Pin") {
+                                    togglePin(item.address)
+                                    showUndo("Pin updated") { togglePin(item.address); renderInbox() }
+                                    clearConversationFocus()
+                                    mainHandler.postDelayed({ renderInbox() }, 230)
+                                })
+                            }
+                            addView(focusAction("Back") { showSubmenu(null) })
+                        }
+                        toolbar.addView(submenu)
+                        submenu.animate()
+                            .alpha(1f)
+                            .translationY(0f)
+                            .setDuration(260)
+                            .setInterpolator(OvershootInterpolator(0.65f))
+                            .start()
+                    }
+                }
+            }
+
             val primary = LinearLayout(this@MainActivityActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
-                addView(focusAction("Classify") {
-                    clearConversationFocus()
-                    showManualClassificationDialog(item)
-                })
+                addView(focusAction("Classify") { showSubmenu(if (toolbar.childCount > 1) null else "classify") })
                 addView(focusAction("Delete") {
                     clearConversationFocus()
                     confirmDeleteThread(item)
                 })
-                addView(focusAction("More  ⋯") {
-                    moreMenuExpanded = !moreMenuExpanded
-                    val extra = toolbar.getChildAt(1)
-                    if (extra != null) toolbar.removeView(extra)
-                    if (moreMenuExpanded) toolbar.addView(LinearLayout(this@MainActivityActivity).apply {
-                        orientation = LinearLayout.VERTICAL
-                        addView(focusAction("Select") {
-                            clearConversationFocus()
-                            selectionMode = true
-                            selectedAddresses.clear()
-                            selectedAddresses += item.address
-                            renderInbox()
-                        })
-                        addView(focusAction(if (isStarred(item.address)) "★  Unstar" else "☆  Star") {
-                            toggleStar(item.address)
-                            showUndo("Favorite updated") { toggleStar(item.address); renderInbox() }
-                            renderInbox()
-                            clearConversationFocus()
-                        })
-                        addView(focusAction(if (isPinned(item.address)) "Unpin" else "Pin") {
-                            togglePin(item.address)
-                            showUndo("Pin updated") { togglePin(item.address); renderInbox() }
-                            renderInbox()
-                            clearConversationFocus()
-                        })
-                    })
-                })
+                addView(focusAction("More  ⋯") { showSubmenu(if (moreMenuExpanded) null else "more") })
             }
             addView(primary)
         }
