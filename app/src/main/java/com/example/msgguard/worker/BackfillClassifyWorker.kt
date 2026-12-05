@@ -31,6 +31,7 @@ class BackfillClassifyWorker(
         val known = history.load().toMutableList()
         val useCase = IdentifySpamUseCase(SmsRepositoryImpl(applicationContext))
         var classified = 0
+        var failures = 0
         val pending = threads.mapNotNull { it.lastIncoming }.filter { it.body.isNotBlank() }.take(MAX_THREADS)
         for (message in pending) {
             if (isStopped) return Result.success()
@@ -39,6 +40,7 @@ class BackfillClassifyWorker(
             result.onSuccess { spamResult ->
                 history.save(message.address, message.body, spamResult.isSpam)
             }.onFailure { error ->
+                failures += 1
                 history.save(message.address, message.body, null, error.message?.take(200))
             }
             known.add(0, StoredSms("", message.address, message.body, null, null, message.date))
@@ -46,29 +48,35 @@ class BackfillClassifyWorker(
             if (classified % 8 == 0) InboxEvents.publish(applicationContext)
         }
         if (classified > 0) InboxEvents.publish(applicationContext)
+        if (failures > 0 && runAttemptCount < MAX_RETRIES) return Result.retry()
         markDone()
         return Result.success()
     }
 
     private fun alreadyClassified(history: List<StoredSms>, sender: String, content: String): Boolean =
         history.any {
-            it.content.trim() == content.trim() && SmsAddresses.same(applicationContext, it.sender, sender)
+            it.isAdvertisement != null &&
+                it.content.trim() == content.trim() &&
+                SmsAddresses.same(applicationContext, it.sender, sender)
         }
 
     private fun markDone() {
         applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
-            .putBoolean(DONE, true)
+            .putInt(DONE_VERSION, CURRENT_VERSION)
             .apply()
     }
 
     companion object {
         const val WORK_NAME = "classify-existing-inbox"
         private const val PREFS = "ui_preferences"
-        private const val DONE = "classification_backfill_done"
+        private const val DONE_VERSION = "classification_backfill_version"
+        private const val CURRENT_VERSION = 2
         private const val MAX_THREADS = 100
+        private const val MAX_RETRIES = 3
 
         fun isDone(context: Context): Boolean =
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(DONE, false)
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getInt(DONE_VERSION, 0) >= CURRENT_VERSION
     }
 }
