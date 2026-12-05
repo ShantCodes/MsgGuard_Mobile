@@ -478,14 +478,33 @@ class MainActivityActivity : Activity() {
             true
         }
         if (message.address in selectedAddresses) background = rounded(palette.brandContainer, 22, palette.brand)
-        addView(TextView(this@MainActivityActivity).apply {
-            text = initial(message.title)
-            gravity = Gravity.CENTER
-            textSize = 16f
-            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            background = rounded(avatarColor(message.title), 18)
-        }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        addView(LinearLayout(this@MainActivityActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+
+            addView(TextView(this@MainActivityActivity).apply {
+                text = initial(message.title)
+                gravity = Gravity.CENTER
+                textSize = 16f
+                setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+                setTextColor(Color.WHITE)
+                background = rounded(avatarColor(message.title), 18)
+            }, LinearLayout.LayoutParams(dp(44), dp(44)))
+
+            if (message.unread > 0) {
+                addView(label(if (message.unread > 99) "99+" else message.unread.toString(), 10f,
+                    if (palette.dark) Color.rgb(16, 19, 26) else Color.WHITE, Typeface.BOLD).apply {
+                    gravity = Gravity.CENTER
+                    minWidth = dp(22)
+                    setPadding(dp(6), dp(2), dp(6), dp(2))
+                    background = rounded(if (palette.dark) Color.rgb(168, 199, 250) else Color.rgb(11, 87, 208), 12)
+                    contentDescription = "${message.unread} unread messages"
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    topMargin = dp(5)
+                })
+            }
+        }, LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.WRAP_CONTENT))
         if (isStarred(message.address)) addView(label("★", 14f, Color.rgb(245, 183, 0), Typeface.BOLD).apply { gravity = Gravity.CENTER })
         if (isPinned(message.address)) addView(label("📌", 13f, palette.textSecondary).apply {
             gravity = Gravity.CENTER
