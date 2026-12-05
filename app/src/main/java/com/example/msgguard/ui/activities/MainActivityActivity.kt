@@ -84,6 +84,12 @@ class MainActivityActivity : Activity() {
     private lateinit var searchInput: EditText
     private var searchGeneration = 0
     private var searchQuery = ""
+    private val searchRunnable = Runnable {
+        if (searchQuery.isBlank()) return@Runnable
+        val container = findInboxContent()
+        if (container != null) performSearch(searchQuery, container)
+    }
+    private var restoreScrollY: Int? = null
     private lateinit var overlayLayer: FrameLayout
     private var focusedConversation: InboxItem? = null
     private var focusedCard: View? = null
@@ -164,6 +170,7 @@ class MainActivityActivity : Activity() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(refreshRunnable)
+        mainHandler.removeCallbacks(searchRunnable)
         uiScope.cancel()
         super.onDestroy()
     }
@@ -247,7 +254,7 @@ class MainActivityActivity : Activity() {
     }
 
     private fun renderInbox() {
-        val y = if (resetScroll) 0 else if (::scrollView.isInitialized) scrollView.scrollY else scrollY
+        val y = if (resetScroll) 0 else (restoreScrollY ?: if (::scrollView.isInitialized) scrollView.scrollY else scrollY)
         resetScroll = false
         palette = Palette(isDarkMode())
         configureSystemBars()
@@ -274,11 +281,15 @@ class MainActivityActivity : Activity() {
                     searchGeneration++
                     cachedInbox?.let { populateInbox(inboxContent, it) }
                 } else {
-                    performSearch(searchQuery, inboxContent)
+                    mainHandler.removeCallbacks(searchRunnable)
+                    mainHandler.postDelayed(searchRunnable, SEARCH_DEBOUNCE_MS)
                 }
             }
         })
-        if (searchQuery.isNotBlank()) performSearch(searchQuery, inboxContent)
+        if (searchQuery.isNotBlank()) {
+            mainHandler.removeCallbacks(searchRunnable)
+            mainHandler.postDelayed(searchRunnable, SEARCH_DEBOUNCE_MS)
+        }
         scrollView = ScrollView(this).apply {
             isFillViewport = true
             setBackgroundColor(palette.background)
@@ -297,8 +308,11 @@ class MainActivityActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT
         ))
         setContentView(screen)
-        if (y > 0) scrollView.post { scrollView.scrollTo(0, y) }
-
+        if (restoreScrollY != null) {
+            restoreInboxScrollPosition()
+        } else if (y > 0) {
+            scrollView.post { scrollView.scrollTo(0, y) }
+        }
 
         val inbox = cachedInbox
         if (inbox != null) {
@@ -309,6 +323,29 @@ class MainActivityActivity : Activity() {
             inboxContent.addView(createSectionLabel(0), marginParams(top = 26, bottom = 4))
             inboxContent.addView(createLoadingState(), marginParams(top = 12))
             loadInboxIfNeeded()
+        }
+    }
+
+    private fun findInboxContent(): LinearLayout? {
+        if (!::scrollView.isInitialized) return null
+        val root = scrollView.getChildAt(0) as? LinearLayout ?: return null
+        // The inbox list is the final content child, after the title, search and filters.
+        return root.getChildAt(root.childCount - 1) as? LinearLayout
+    }
+
+    private fun restoreInboxScrollPosition() {
+        val target = restoreScrollY ?: return
+        if (!::scrollView.isInitialized) return
+        scrollView.post {
+            if (isFinishing || isDestroyed || restoreScrollY != target) return@post
+            val maxScroll = (scrollView.getChildAt(0).height - scrollView.height).coerceAtLeast(0)
+            scrollView.scrollTo(0, minOf(target, maxScroll))
+            if (target > maxScroll && hasMoreInbox) {
+                loadInboxIfNeeded()
+            } else {
+                restoreScrollY = null
+                scrollY = target.coerceAtMost(maxScroll)
+            }
         }
     }
 
@@ -452,6 +489,11 @@ class MainActivityActivity : Activity() {
             background = rounded(avatarColor(message.title), 18)
         }, LinearLayout.LayoutParams(dp(44), dp(44)))
         if (isStarred(message.address)) addView(label("★", 14f, Color.rgb(245, 183, 0), Typeface.BOLD).apply { gravity = Gravity.CENTER })
+        if (isPinned(message.address)) addView(label("📌", 13f, palette.textSecondary).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(2), 0, dp(2), 0)
+            contentDescription = "Pinned conversation"
+        })
         val details = LinearLayout(this@MainActivityActivity).apply { orientation = LinearLayout.VERTICAL }
             details.addView(LinearLayout(this@MainActivityActivity).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -494,13 +536,14 @@ class MainActivityActivity : Activity() {
         uiScope.launch(Dispatchers.IO) {
             val store = SystemSmsStore(this@MainActivityActivity)
             val classified = SmsHistoryStore(this@MainActivityActivity).load()
-            val conversations = loadInboxMessages(classified, 0, Int.MAX_VALUE)
-                .filter { item ->
-                    item.title.contains(query, ignoreCase = true) ||
-                        item.address.contains(query, ignoreCase = true) ||
-                        item.preview.contains(query, ignoreCase = true)
-                }
-            val messageHits = runCatching { store.searchMessages(query, 100) }.getOrDefault(emptyList())
+            // Search already-loaded conversation summaries instead of rebuilding every
+            // thread and resolving every contact on each keystroke.
+            val conversations = (cachedInbox ?: emptyList()).filter { item ->
+                item.title.contains(query, ignoreCase = true) ||
+                    item.address.contains(query, ignoreCase = true) ||
+                    item.preview.contains(query, ignoreCase = true)
+            }
+            val messageHits = runCatching { store.searchMessages(query, 60) }.getOrDefault(emptyList())
             val directory = ContactDirectory(this@MainActivityActivity)
             val manualLabels = SmsHistoryStore(this@MainActivityActivity).manualClassifications()
             val resultsByAddress = linkedMapOf<String, InboxItem>()
@@ -511,7 +554,7 @@ class MainActivityActivity : Activity() {
                     title = directory.nameFor(message.address),
                     preview = message.body,
                     receivedAt = message.date,
-                    isAdvertisement = manualLabels[message.address],
+                    isAdvertisement = manualLabels[message.address.trim().lowercase()],
                     unread = 0
                 )
             }
@@ -961,11 +1004,17 @@ class MainActivityActivity : Activity() {
         if (!started) Toast.makeText(this, "This device can't switch the default SMS app.", Toast.LENGTH_LONG).show()
     }
 
-    private fun openConversation(address: String, body: String = "") = startActivity(
-        Intent(this, ConversationActivity::class.java)
-            .putExtra(SmsAddresses.EXTRA_ADDRESS, address)
-            .putExtra(SmsAddresses.EXTRA_BODY, body)
-    )
+    private fun openConversation(address: String, body: String = "") {
+        if (::scrollView.isInitialized) {
+            restoreScrollY = scrollView.scrollY
+            scrollY = scrollView.scrollY
+        }
+        startActivity(
+            Intent(this, ConversationActivity::class.java)
+                .putExtra(SmsAddresses.EXTRA_ADDRESS, address)
+                .putExtra(SmsAddresses.EXTRA_BODY, body)
+        )
+    }
 
     private fun loadInboxMessages(classified: List<StoredSms>, page: Int, pageSize: Int): List<InboxItem> {
         val directory = ContactDirectory(this)
@@ -987,7 +1036,7 @@ class MainActivityActivity : Activity() {
                         title = directory.nameFor(thread.address),
                         preview = thread.preview,
                         receivedAt = thread.date,
-                        isAdvertisement = manualLabels[thread.address] ?: result?.isAdvertisement,
+                        isAdvertisement = manualLabels[thread.address.trim().lowercase()] ?: result?.isAdvertisement,
                         unread = thread.unreadCount
                     )
                 }
@@ -1161,6 +1210,7 @@ class MainActivityActivity : Activity() {
         const val PREFERENCES_NAME = "ui_preferences"
         const val DARK_MODE_KEY = "dark_mode"
         const val MAX_VISIBLE_THREADS = 30
+        const val SEARCH_DEBOUNCE_MS = 250L
 
         const val ASKED_DEFAULT_ROLE = "asked_default_sms_role"
         const val ASKED_EXTRA_PERMISSIONS = "asked_extra_permissions"
