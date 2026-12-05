@@ -941,9 +941,12 @@ private inner class MessageAdapter :
         }
 
         image.animate().cancel()
+        // The snapshot's original position is already encoded in its layout margins.
+        // Return only its temporary translation to zero; applying sourceX/sourceY again
+        // would offset it a second time and make the bubble jump away from its anchor.
         image.animate()
-            .translationX(focusStartX)
-            .translationY(focusStartY)
+            .translationX(0f)
+            .translationY(0f)
             .scaleX(1f)
             .scaleY(1f)
             .setDuration(200)
