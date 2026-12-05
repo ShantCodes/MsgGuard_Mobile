@@ -63,9 +63,13 @@ class SystemSmsStore(private val context: Context) {
         resolver.query(
             Telephony.Sms.CONTENT_URI,
             PROJECTION,
-            "${Telephony.Sms.BODY} LIKE ? OR ${Telephony.Sms.ADDRESS} LIKE ?",
-            arrayOf(pattern, pattern),
-            "${Telephony.Sms.DATE} DESC"
+            queryArgs(
+                "${Telephony.Sms.BODY} LIKE ? OR ${Telephony.Sms.ADDRESS} LIKE ?",
+                arrayOf(pattern, pattern),
+                "${Telephony.Sms.DATE} DESC",
+                limit
+            ),
+            null
         )?.use { cursor ->
             while (cursor.moveToNext() && messages.size < limit) {
                 messages += cursor.toRecord()
