@@ -948,7 +948,6 @@ private inner class MessageAdapter :
                             messageAdapter.prepareReactionAnimation(message.id)
                             pendingReactionAnimationMessageId = message.id
                             refreshMessages()
-                            Toast.makeText(this@ConversationActivity, "Reaction sent as an SMS text fallback.", Toast.LENGTH_LONG).show()
                         }
                         .onFailure { error ->
                             Toast.makeText(this@ConversationActivity, error.message ?: "Couldn't send reaction.", Toast.LENGTH_LONG).show()
