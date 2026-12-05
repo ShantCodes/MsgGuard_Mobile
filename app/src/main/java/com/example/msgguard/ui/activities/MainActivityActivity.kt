@@ -670,8 +670,12 @@ class MainActivityActivity : Activity() {
             }
             elevation = dp(16).toFloat()
             setPadding(dp(8), dp(6), dp(8), dp(6))
+            var expandedMenu: String? = null
+            var menuSizeAnimator: ValueAnimator? = null
+
             fun animateMenuChange(change: () -> Unit) {
                 // Cancel any active size/content animations before switching views.
+                menuSizeAnimator?.cancel()
                 menuContainer.animate().cancel()
                 for (index in 0 until menuContainer.childCount) {
                     menuContainer.getChildAt(index).animate().cancel()
@@ -712,7 +716,7 @@ class MainActivityActivity : Activity() {
                 incoming.translationY = dp(3).toFloat()
 
                 if (params != null) {
-                    ValueAnimator.ofFloat(0f, 1f).apply {
+                    menuSizeAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
                         duration = 260
                         interpolator = DecelerateInterpolator(1.5f)
                         addUpdateListener { animator ->
@@ -732,8 +736,6 @@ class MainActivityActivity : Activity() {
                     .setInterpolator(DecelerateInterpolator(1.5f))
                     .start()
             }
-            var expandedMenu: String? = null
-
             fun showSubmenu(kind: String?) {
                 animateMenuChange {
                     expandedMenu = kind
