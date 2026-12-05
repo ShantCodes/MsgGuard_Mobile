@@ -39,7 +39,9 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName("release")
-            isMinifyEnabled = true
+            // Keep ONNX Runtime and its JNI bindings intact in release builds while diagnosing
+            // classification crashes that occur only in the minified APK.
+            isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.txt"
