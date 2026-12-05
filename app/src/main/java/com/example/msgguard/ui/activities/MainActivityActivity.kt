@@ -655,36 +655,31 @@ class MainActivityActivity : Activity() {
             // Keep the menu's footprint fixed so swapping horizontal and vertical
             // content never shifts the centered menu or its buttons sideways.
             fun animateMenuChange(change: () -> Unit) {
-                fun showIncoming() {
-                    change()
-                    menuContainer.getChildAt(0)?.let { incoming ->
-                        incoming.alpha = 0f
-                        incoming.translationY = dp(5).toFloat()
-                        incoming.animate()
-                            .alpha(1f)
-                            .translationY(0f)
-                            .setDuration(220)
-                            .setInterpolator(DecelerateInterpolator(1.6f))
-                            .start()
-                    }
+                // Replace the content immediately. A delayed end-action on the old
+                // child could run after another menu tap and remove the new submenu.
+                menuContainer.forEach { child ->
+                    child.animate().cancel()
+                }
+                menuContainer.removeAllViews()
+                change()
+
+                val incoming = menuContainer.getChildAt(0) ?: return
+                if (!menuContainer.isAttachedToWindow) {
+                    // The first menu is built before the toolbar is attached.
+                    // Don't start a child animation while it is detached.
+                    incoming.alpha = 1f
+                    incoming.translationY = 0f
+                    return
                 }
 
-                val outgoing = menuContainer.getChildAt(0)
-                if (outgoing == null) {
-                    showIncoming()
-                } else {
-                    outgoing.animate().cancel()
-                    outgoing.animate()
-                        .alpha(0f)
-                        .translationY(-dp(3).toFloat())
-                        .setDuration(90)
-                        .setInterpolator(DecelerateInterpolator())
-                        .withEndAction {
-                            menuContainer.removeAllViews()
-                            showIncoming()
-                        }
-                        .start()
-                }
+                incoming.alpha = 0f
+                incoming.translationY = dp(4).toFloat()
+                incoming.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setDuration(180)
+                    .setInterpolator(DecelerateInterpolator(1.6f))
+                    .start()
             }
 
             var expandedMenu: String? = null
