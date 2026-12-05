@@ -35,8 +35,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
-import android.transition.AutoTransition
-import android.transition.TransitionManager
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
@@ -652,14 +650,41 @@ class MainActivityActivity : Activity() {
             }
             elevation = dp(16).toFloat()
             setPadding(dp(8), dp(6), dp(8), dp(6))
+            minimumWidth = dp(280)
 
+            // Keep the menu's footprint fixed so swapping horizontal and vertical
+            // content never shifts the centered menu or its buttons sideways.
             fun animateMenuChange(change: () -> Unit) {
-                val transition = AutoTransition().apply {
-                    duration = 360
-                    interpolator = DecelerateInterpolator(1.25f)
+                fun showIncoming() {
+                    change()
+                    menuContainer.getChildAt(0)?.let { incoming ->
+                        incoming.alpha = 0f
+                        incoming.translationY = dp(5).toFloat()
+                        incoming.animate()
+                            .alpha(1f)
+                            .translationY(0f)
+                            .setDuration(220)
+                            .setInterpolator(DecelerateInterpolator(1.6f))
+                            .start()
+                    }
                 }
-                TransitionManager.beginDelayedTransition(menuContainer, transition)
-                change()
+
+                val outgoing = menuContainer.getChildAt(0)
+                if (outgoing == null) {
+                    showIncoming()
+                } else {
+                    outgoing.animate().cancel()
+                    outgoing.animate()
+                        .alpha(0f)
+                        .translationY(-dp(3).toFloat())
+                        .setDuration(90)
+                        .setInterpolator(DecelerateInterpolator())
+                        .withEndAction {
+                            menuContainer.removeAllViews()
+                            showIncoming()
+                        }
+                        .start()
+                }
             }
 
             var expandedMenu: String? = null
@@ -724,14 +749,6 @@ class MainActivityActivity : Activity() {
                             }
                         }
                         menuContainer.addView(submenu)
-                        submenu.alpha = 0f
-                        submenu.translationY = dp(7).toFloat()
-                        submenu.animate()
-                            .alpha(1f)
-                            .translationY(0f)
-                            .setDuration(300)
-                            .setInterpolator(DecelerateInterpolator(1.4f))
-                            .start()
                     }
                 }
             }
@@ -739,7 +756,7 @@ class MainActivityActivity : Activity() {
             showSubmenu(null)
         }
         overlayLayer.addView(toolbar, FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT,
+            dp(280),
             ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
