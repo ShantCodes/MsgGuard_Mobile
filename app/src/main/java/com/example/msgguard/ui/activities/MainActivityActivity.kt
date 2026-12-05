@@ -657,8 +657,8 @@ class MainActivityActivity : Activity() {
             fun animateMenuChange(change: () -> Unit) {
                 // Replace the content immediately. A delayed end-action on the old
                 // child could run after another menu tap and remove the new submenu.
-                menuContainer.forEach { child ->
-                    child.animate().cancel()
+                for (index in 0 until menuContainer.childCount) {
+                    menuContainer.getChildAt(index).animate().cancel()
                 }
                 menuContainer.removeAllViews()
                 change()
