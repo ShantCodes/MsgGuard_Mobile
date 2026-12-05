@@ -518,6 +518,7 @@ private inner class MessageAdapter :
             badge.text = reaction
             badge.visibility = View.VISIBLE
             animateReactionBadge(badge, surface)
+            showReactionEffect(badge, reaction)
         }
 
         fun setEmptyText(value: String) {
@@ -692,6 +693,36 @@ private inner class MessageAdapter :
             .setDuration(220)
             .setInterpolator(OvershootInterpolator(1.4f))
             .start()
+    }
+
+
+    /**
+     * Plays a reaction-specific burst above the real message badge after the
+     * focus overlay has closed. The effect is local UI only; SMS fallback data
+     * and the set of supported reactions remain unchanged.
+     */
+    private fun showReactionEffect(badge: View, emoji: String) {
+        if (!::overlayLayer.isInitialized || !badge.isAttachedToWindow) return
+
+        val badgeLocation = IntArray(2)
+        val overlayLocation = IntArray(2)
+        badge.getLocationOnScreen(badgeLocation)
+        overlayLayer.getLocationOnScreen(overlayLocation)
+
+        val effectSize = dp(152)
+        val centerX = badgeLocation[0] - overlayLocation[0] + badge.width / 2
+        val centerY = badgeLocation[1] - overlayLocation[1] + badge.height / 2
+        val effect = ReactionEffectView(this, emoji) { finished ->
+            overlayLayer.removeView(finished)
+            if (overlayLayer.childCount == 0) overlayLayer.visibility = View.INVISIBLE
+        }
+
+        overlayLayer.addView(effect, FrameLayout.LayoutParams(effectSize, effectSize).apply {
+            leftMargin = centerX - effectSize / 2
+            topMargin = centerY - effectSize / 2
+        })
+        overlayLayer.visibility = View.VISIBLE
+        effect.start()
     }
 
     private fun searchContacts(query: String) {
