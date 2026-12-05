@@ -33,6 +33,7 @@ import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.animation.ValueAnimator
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import android.widget.EditText
@@ -669,13 +670,13 @@ class MainActivityActivity : Activity() {
             }
             elevation = dp(16).toFloat()
             setPadding(dp(8), dp(6), dp(8), dp(6))
-            minimumWidth = dp(280)
+            var expandedMenu: String? = null
+            var menuSizeAnimator: ValueAnimator? = null
 
-            // Keep the menu's footprint fixed so swapping horizontal and vertical
-            // content never shifts the centered menu or its buttons sideways.
             fun animateMenuChange(change: () -> Unit) {
-                // Replace the content immediately. A delayed end-action on the old
-                // child could run after another menu tap and remove the new submenu.
+                // Cancel any active size/content animations before switching views.
+                menuSizeAnimator?.cancel()
+                menuContainer.animate().cancel()
                 for (index in 0 until menuContainer.childCount) {
                     menuContainer.getChildAt(index).animate().cancel()
                 }
@@ -684,25 +685,57 @@ class MainActivityActivity : Activity() {
 
                 val incoming = menuContainer.getChildAt(0) ?: return
                 if (!menuContainer.isAttachedToWindow) {
-                    // The first menu is built before the toolbar is attached.
-                    // Don't start a child animation while it is detached.
                     incoming.alpha = 1f
                     incoming.translationY = 0f
                     return
                 }
 
+                // Keep the primary actions comfortably wide, but let vertical
+                // submenus shrink to fit their widest action.
+                val maxWidth = (overlayLayer.width - dp(32)).coerceAtLeast(dp(180))
+                if (expandedMenu == null) {
+                    incoming.measure(
+                        View.MeasureSpec.makeMeasureSpec(dp(264), View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+                    )
+                } else {
+                    incoming.measure(
+                        View.MeasureSpec.makeMeasureSpec(maxWidth - dp(16), View.MeasureSpec.AT_MOST),
+                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+                    )
+                }
+
+                val targetWidth = if (expandedMenu == null) dp(280)
+                    else (incoming.measuredWidth + dp(16)).coerceIn(dp(176), maxWidth)
+                val targetHeight = incoming.measuredHeight + dp(12)
+                val params = menuContainer.layoutParams as? FrameLayout.LayoutParams
+                val startWidth = menuContainer.width.takeIf { it > 0 } ?: dp(280)
+                val startHeight = menuContainer.height.takeIf { it > 0 } ?: targetHeight
+
                 incoming.alpha = 0f
-                incoming.translationY = dp(4).toFloat()
+                incoming.translationY = dp(3).toFloat()
+
+                if (params != null) {
+                    menuSizeAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                        duration = 260
+                        interpolator = DecelerateInterpolator(1.5f)
+                        addUpdateListener { animator ->
+                            val fraction = animator.animatedValue as Float
+                            params.width = (startWidth + (targetWidth - startWidth) * fraction).toInt()
+                            params.height = (startHeight + (targetHeight - startHeight) * fraction).toInt()
+                            menuContainer.layoutParams = params
+                        }
+                        start()
+                    }
+                }
+
                 incoming.animate()
                     .alpha(1f)
                     .translationY(0f)
-                    .setDuration(180)
-                    .setInterpolator(DecelerateInterpolator(1.6f))
+                    .setDuration(220)
+                    .setInterpolator(DecelerateInterpolator(1.5f))
                     .start()
             }
-
-            var expandedMenu: String? = null
-
             fun showSubmenu(kind: String?) {
                 animateMenuChange {
                     expandedMenu = kind
