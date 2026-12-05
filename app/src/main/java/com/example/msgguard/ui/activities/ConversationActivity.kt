@@ -384,11 +384,16 @@ class ConversationActivity : Activity() {
                 hasMoreOlderMessages = latest.size == PAGE_SIZE
                 renderedRecipient = requestedRecipient
             } else {
-                // Merge new messages without discarding previously loaded history.
-                val existingIds = loadedMessages.mapTo(mutableSetOf()) { it.id }
-
-                latest.filter { it.id !in existingIds }.forEach {
-                    loadedMessages.add(it)
+                // Merge new messages and refresh existing rows too. Delivery callbacks
+                // update STATUS on the same SMS row, so appending only unknown IDs leaves
+                // the visible delivery label stale until the conversation is reopened.
+                latest.forEach { latestMessage ->
+                    val existingIndex = loadedMessages.indexOfFirst { it.id == latestMessage.id }
+                    if (existingIndex >= 0) {
+                        loadedMessages[existingIndex] = latestMessage
+                    } else {
+                        loadedMessages.add(latestMessage)
+                    }
                 }
 
                 loadedMessages.sortWith(
