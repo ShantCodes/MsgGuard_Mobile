@@ -533,12 +533,12 @@ class MainActivityActivity : Activity() {
         val generation = ++searchGeneration
         container.removeAllViews()
         container.addView(label("Searching…", 14f, palette.textSecondary), marginParams(top = 16))
+        val cachedConversations = cachedInbox ?: emptyList()
         uiScope.launch(Dispatchers.IO) {
             val store = SystemSmsStore(this@MainActivityActivity)
-            val classified = SmsHistoryStore(this@MainActivityActivity).load()
             // Search already-loaded conversation summaries instead of rebuilding every
             // thread and resolving every contact on each keystroke.
-            val conversations = (cachedInbox ?: emptyList()).filter { item ->
+            val conversations = cachedConversations.filter { item ->
                 item.title.contains(query, ignoreCase = true) ||
                     item.address.contains(query, ignoreCase = true) ||
                     item.preview.contains(query, ignoreCase = true)
