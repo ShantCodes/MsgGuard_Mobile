@@ -699,12 +699,14 @@ class MainActivityActivity : Activity() {
                         val primary = LinearLayout(this@MainActivityActivity).apply {
                             orientation = LinearLayout.HORIZONTAL
                             gravity = Gravity.CENTER
-                            addView(focusAction("Classify") { showSubmenu("classify") })
+                            addView(focusAction("Classify") { showSubmenu("classify") },
+                                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                             addView(focusAction("Delete") {
                                 clearConversationFocus()
                                 confirmDeleteThread(item)
-                            })
-                            addView(focusAction("More  ⋯") { showSubmenu("more") })
+                            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                            addView(focusAction("More  ⋯") { showSubmenu("more") },
+                                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                         }
                         menuContainer.addView(primary)
                     } else {
