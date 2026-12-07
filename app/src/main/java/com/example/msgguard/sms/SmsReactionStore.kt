@@ -46,6 +46,8 @@ object SmsReactionStore {
         return true
     }
 
+    fun reactionEmoji(body: String): String? = parse(body)?.emoji
+
     fun reactionFor(context: Context, messageId: Long): String? =
         context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
             .getString("message_$messageId", null)
