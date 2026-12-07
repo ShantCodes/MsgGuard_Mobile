@@ -9,34 +9,27 @@ import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import androidx.core.app.Person
 import androidx.core.app.RemoteInput
 import androidx.core.app.TaskStackBuilder
 import com.example.msgguard.R
 import com.example.msgguard.data.local.ContactDirectory
-import com.example.msgguard.data.local.SystemSmsStore
 import com.example.msgguard.receiver.NotificationReplyReceiver
 import com.example.msgguard.sms.ActiveThread
 import com.example.msgguard.sms.SmsAddresses
 import com.example.msgguard.ui.activities.ConversationActivity
 
-/** Posts MsgGuard's notification for messages that are not classified as advertising. */
+/** Posts concise message and reaction notifications for conversations not currently open. */
 class SmsNotifier(private val context: Context) {
     fun notify(sender: String, content: String) {
         if (ActiveThread.matches(context, sender)) return
         val name = ContactDirectory(context).nameFor(sender).ifBlank { "New message" }
-        val style = NotificationCompat.MessagingStyle(Person.Builder().setName("Me").build())
-        val incoming = Person.Builder().setName(name).build()
-        val history = runCatching { SystemSmsStore(context).loadConversation(sender).takeLast(6) }.getOrDefault(emptyList())
-        if (history.isEmpty()) {
-            style.addMessage(content, System.currentTimeMillis(), incoming)
-        } else {
-            history.forEach { message ->
-                val author = if (message.isOutgoing()) null else incoming
-                style.addMessage(message.body, message.date, author)
-            }
-        }
-        post(notificationId(sender), name, content, sender, style)
+        post(notificationId(sender), name, content, sender)
+    }
+
+    fun notifyReaction(sender: String, emoji: String) {
+        if (ActiveThread.matches(context, sender)) return
+        val name = ContactDirectory(context).nameFor(sender).ifBlank { "New reaction" }
+        post(notificationId(sender), name, "Reacted to your message with $emoji", sender)
     }
 
     fun notifySendFailed(recipient: String, reason: String) {
@@ -52,16 +45,13 @@ class SmsNotifier(private val context: Context) {
         NotificationManagerCompat.from(context).cancel(notificationId(sender))
     }
 
-    private fun post(
-        id: Int,
-        title: String,
-        content: String,
-        sender: String,
-        style: NotificationCompat.MessagingStyle
-    ) {
+    private fun post(id: Int, title: String, content: String, sender: String) {
+        // BigTextStyle keeps the expanded view focused on this notification's new event.
+        // The system's expand affordance expands the text; tapping the notification opens the chat.
         val notification = baseBuilder(title, content)
-            .setStyle(style)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(content))
             .setContentIntent(openConversation(sender))
+            .addAction(readAction(sender, id))
             .addAction(replyAction(sender, id))
             .build()
         deliver(id, notification)
@@ -92,6 +82,27 @@ class SmsNotifier(private val context: Context) {
                 conversation.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
+    }
+
+    private fun readAction(sender: String, notificationId: Int): NotificationCompat.Action {
+        val readIntent = Intent(context, NotificationReplyReceiver::class.java).apply {
+            action = NotificationReplyReceiver.ACTION_MARK_READ
+            data = Uri.parse("msgguard://read").buildUpon().appendPath(sender).build()
+        }
+        val pending = PendingIntent.getBroadcast(
+            context,
+            notificationId xor READ_SALT,
+            readIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Action.Builder(
+            R.drawable.ic_msgguard_notification,
+            "Read",
+            pending
+        )
+            .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ)
+            .setShowsUserInterface(false)
+            .build()
     }
 
     private fun replyAction(sender: String, notificationId: Int): NotificationCompat.Action {
@@ -130,6 +141,7 @@ class SmsNotifier(private val context: Context) {
 
     private companion object {
         const val CHANNEL_ID = "messages"
+        const val READ_SALT = 0x00A10
         const val REPLY_SALT = 0x00A11
     }
 }

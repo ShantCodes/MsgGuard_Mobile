@@ -58,6 +58,7 @@ import com.example.msgguard.data.local.SystemSmsStore
 import com.example.msgguard.sms.DefaultSmsRole
 import com.example.msgguard.sms.InboxEvents
 import com.example.msgguard.sms.SmsAddresses
+import com.example.msgguard.sms.SmsReactionStore
 import com.example.msgguard.sms.SmsDatabase
 import com.example.msgguard.worker.BackfillClassifyWorker
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -1091,16 +1092,17 @@ class MainActivityActivity : Activity() {
                 .drop(page * pageSize)
                 .take(pageSize)
                 .map { thread ->
-                    val incoming = thread.lastIncoming
-                    val result = incoming?.let { message ->
-                        classified.firstOrNull {
-                            it.content.trim() == message.body.trim() && SmsAddresses.same(this, it.sender, message.address)
-                        }
+                    // A Tapback compatibility SMS has no independent spam label.
+                    // Keep the conversation's most recent actual classification instead.
+                    val result = classified.firstOrNull { message ->
+                        message.isAdvertisement != null &&
+                            SmsAddresses.same(this, message.sender, thread.address)
                     }
+                    val reaction = SmsReactionStore.reactionEmoji(thread.lastMessage.body)
                     InboxItem(
                         address = thread.address,
                         title = directory.nameFor(thread.address),
-                        preview = thread.preview,
+                        preview = reaction?.let { "Reacted with $it" } ?: thread.preview,
                         receivedAt = thread.date,
                         isAdvertisement = manualLabels[thread.address.trim().lowercase()] ?: result?.isAdvertisement,
                         unread = thread.unreadCount
