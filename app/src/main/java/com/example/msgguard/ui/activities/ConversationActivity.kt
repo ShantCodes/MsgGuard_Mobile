@@ -1171,14 +1171,14 @@ private inner class MessageAdapter :
         val brand = Color.parseColor(if (dark) "#A8C7FA" else "#0B57D0")
     }
 
-    private companion object {
-        const val REQUEST_DEFAULT_SMS_ROLE = 101
-        const val PAGE_SIZE = 30
-        const val VIEW_TYPE_EMPTY = 0
-        const val VIEW_TYPE_MESSAGE = 1
-        const val STATE_ADDRESS = "address_state"
-        const val STATE_RECIPIENT = "recipient_state"
-        const val STATE_DRAFT = "draft_state"
+    companion object {
+        private const val REQUEST_DEFAULT_SMS_ROLE = 101
+        private const val PAGE_SIZE = 30
+        private const val VIEW_TYPE_EMPTY = 0
+        private const val VIEW_TYPE_MESSAGE = 1
+        private const val STATE_ADDRESS = "address_state"
+        private const val STATE_RECIPIENT = "recipient_state"
+        private const val STATE_DRAFT = "draft_state"
         const val EXTRA_FOCUS_COMPOSER = "focus_composer"
     }
 }
