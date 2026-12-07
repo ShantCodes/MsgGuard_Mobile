@@ -48,7 +48,13 @@ object SmsAddresses {
         if (intent == null) return ""
         val direct = listOf(EXTRA_BODY, "sms_body", Intent.EXTRA_TEXT)
             .firstNotNullOfOrNull { key -> intent.getStringExtra(key)?.takeIf { it.isNotBlank() } }
-        return direct ?: intent.data?.getQueryParameter("body").orEmpty()
+        val data = intent.data
+        val uriBody = if (data?.isHierarchical == true) {
+            data.getQueryParameter("body")
+        } else {
+            null
+        }
+        return direct ?: uriBody.orEmpty()
     }
 
     const val EXTRA_ADDRESS = "address"
