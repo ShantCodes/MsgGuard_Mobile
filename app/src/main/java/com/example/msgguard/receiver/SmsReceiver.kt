@@ -25,14 +25,13 @@ class SmsReceiver : BroadcastReceiver() {
         val sentAt = smsParts.maxOfOrNull { it.timestampMillis } ?: 0L
         val appContext = context.applicationContext
 
-        // A recognized Tapback is metadata for an existing message, not a new SMS bubble.
-        val isReaction = runCatching {
-            SmsReactionStore.consumeIncoming(appContext, sender, message)
-        }.getOrDefault(false)
-        if (isReaction) {
-            SmsReactionStore.reactionEmoji(message)?.let { emoji ->
-                SmsNotifier(appContext).notifyReaction(sender, emoji)
-            }
+        // iPhone Tapbacks arrive as ordinary SMS text such as 'Laughed at “...”'.
+        // Recognize the compatibility format before normal SMS notification/classification,
+        // even if the quoted original message can no longer be matched.
+        val reactionEmoji = SmsReactionStore.reactionEmoji(message)
+        if (reactionEmoji != null) {
+            runCatching { SmsReactionStore.consumeIncoming(appContext, sender, message) }
+            SmsNotifier(appContext).notifyReaction(sender, reactionEmoji)
             InboxEvents.publish(appContext)
             return
         }

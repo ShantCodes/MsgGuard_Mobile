@@ -3,11 +3,13 @@ package com.example.msgguard.notifications
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.widget.RemoteViews
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationCompat.DecoratedCustomViewStyle
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.RemoteInput
 import androidx.core.app.TaskStackBuilder
@@ -29,7 +31,7 @@ class SmsNotifier(private val context: Context) {
     fun notifyReaction(sender: String, emoji: String) {
         if (ActiveThread.matches(context, sender)) return
         val name = ContactDirectory(context).nameFor(sender).ifBlank { "New reaction" }
-        post(notificationId(sender), name, "Reacted to your message with $emoji", sender)
+        post(notificationId(sender), name, emoji, sender)
     }
 
     fun notifySendFailed(recipient: String, reason: String) {
@@ -48,8 +50,21 @@ class SmsNotifier(private val context: Context) {
     private fun post(id: Int, title: String, content: String, sender: String) {
         // BigTextStyle keeps the expanded view focused on this notification's new event.
         // The system's expand affordance expands the text; tapping the notification opens the chat.
+        val compactView = RemoteViews(context.packageName, R.layout.notification_compact).apply {
+            setTextViewText(R.id.notification_title, title)
+            setTextViewText(R.id.notification_text, content)
+            setOnClickPendingIntent(R.id.notification_read, readPendingIntent(sender, id))
+            setOnClickPendingIntent(R.id.notification_reply, openReplyComposer(sender, id))
+        }
+        val expandedView = RemoteViews(context.packageName, R.layout.notification_expanded).apply {
+            setTextViewText(R.id.notification_title, title)
+            setTextViewText(R.id.notification_text, content)
+        }
         val notification = baseBuilder(title, content)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(content))
+            .setStyle(DecoratedCustomViewStyle())
+            .setCustomContentView(compactView)
+            .setCustomBigContentView(expandedView)
+            .setCustomHeadsUpContentView(compactView)
             .setContentIntent(openConversation(sender))
             .addAction(readAction(sender, id))
             .addAction(replyAction(sender, id))
@@ -84,25 +99,41 @@ class SmsNotifier(private val context: Context) {
             )
     }
 
-    private fun readAction(sender: String, notificationId: Int): NotificationCompat.Action {
+    private fun readPendingIntent(sender: String, notificationId: Int): PendingIntent {
         val readIntent = Intent(context, NotificationReplyReceiver::class.java).apply {
             action = NotificationReplyReceiver.ACTION_MARK_READ
             data = Uri.parse("msgguard://read").buildUpon().appendPath(sender).build()
         }
-        val pending = PendingIntent.getBroadcast(
+        return PendingIntent.getBroadcast(
             context,
             notificationId xor READ_SALT,
             readIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        return NotificationCompat.Action.Builder(
+    }
+
+    private fun readAction(sender: String, notificationId: Int): NotificationCompat.Action =
+        NotificationCompat.Action.Builder(
             R.drawable.ic_msgguard_notification,
             "Read",
-            pending
+            readPendingIntent(sender, notificationId)
         )
             .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ)
             .setShowsUserInterface(false)
             .build()
+
+    private fun openReplyComposer(sender: String, notificationId: Int): PendingIntent {
+        val intent = Intent(context, ConversationActivity::class.java).apply {
+            putExtra(SmsAddresses.EXTRA_ADDRESS, sender)
+            putExtra(ConversationActivity.EXTRA_FOCUS_COMPOSER, true)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        return PendingIntent.getActivity(
+            context,
+            notificationId xor REPLY_COMPOSER_SALT,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
     }
 
     private fun replyAction(sender: String, notificationId: Int): NotificationCompat.Action {
@@ -143,5 +174,6 @@ class SmsNotifier(private val context: Context) {
         const val CHANNEL_ID = "messages"
         const val READ_SALT = 0x00A10
         const val REPLY_SALT = 0x00A11
+        const val REPLY_COMPOSER_SALT = 0x00A12
     }
 }

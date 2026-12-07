@@ -25,6 +25,8 @@ import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
@@ -121,6 +123,7 @@ class ConversationActivity : Activity() {
             val body = SmsAddresses.bodyFromIntent(intent)
             if (body.isNotBlank()) composer.setText(body)
         }
+        if (intent.getBooleanExtra(EXTRA_FOCUS_COMPOSER, false)) focusComposer()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -130,6 +133,16 @@ class ConversationActivity : Activity() {
         val body = SmsAddresses.bodyFromIntent(intent)
         if (body.isNotBlank() && ::composer.isInitialized && composer.text.isNullOrBlank()) composer.setText(body)
         showCurrentThread()
+        if (intent.getBooleanExtra(EXTRA_FOCUS_COMPOSER, false)) focusComposer()
+    }
+
+    private fun focusComposer() {
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+        composer.post {
+            composer.requestFocus()
+            (getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager)
+                ?.showSoftInput(composer, InputMethodManager.SHOW_IMPLICIT)
+        }
     }
 
     override fun onStart() {
@@ -1158,13 +1171,14 @@ private inner class MessageAdapter :
         val brand = Color.parseColor(if (dark) "#A8C7FA" else "#0B57D0")
     }
 
-    private companion object {
-        const val REQUEST_DEFAULT_SMS_ROLE = 101
-        const val PAGE_SIZE = 30
-        const val VIEW_TYPE_EMPTY = 0
-        const val VIEW_TYPE_MESSAGE = 1
-        const val STATE_ADDRESS = "address_state"
-        const val STATE_RECIPIENT = "recipient_state"
-        const val STATE_DRAFT = "draft_state"
+    companion object {
+        private const val REQUEST_DEFAULT_SMS_ROLE = 101
+        private const val PAGE_SIZE = 30
+        private const val VIEW_TYPE_EMPTY = 0
+        private const val VIEW_TYPE_MESSAGE = 1
+        private const val STATE_ADDRESS = "address_state"
+        private const val STATE_RECIPIENT = "recipient_state"
+        private const val STATE_DRAFT = "draft_state"
+        const val EXTRA_FOCUS_COMPOSER = "focus_composer"
     }
 }
