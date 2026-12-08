@@ -1,6 +1,9 @@
 package com.example.msgguard.ui.activities
 
+import com.example.msgguard.R
+
 import android.app.Activity
+import android.animation.Animator
 import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -51,6 +54,8 @@ import com.example.msgguard.sms.SmsAddresses
 import com.example.msgguard.sms.SmsReactionStore
 import com.example.msgguard.sms.SmsDatabase
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.airbnb.lottie.LottieAnimationView
+import com.airbnb.lottie.LottieDrawable
 import java.text.DateFormat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -65,7 +70,9 @@ private class MessageViewHolder(
     val surface: LinearLayout?,
     val body: TextView?,
     val time: TextView?,
-    val reaction: TextView?
+    val reaction: FrameLayout?,
+    val reactionText: TextView?,
+    val reactionAnimation: LottieAnimationView?
 ) : RecyclerView.ViewHolder(itemView)
 
 /** Thread detail and compose screen, styled to match the MsgGuard inbox. */
@@ -484,6 +491,49 @@ private inner class MessageAdapter :
         private val renderedReactions = mutableMapOf<Long, String?>()
         private var hasReactionBaseline = false
         private var animateReactionChanges = false
+        private val pendingThumbsUpAnimations = mutableListOf<Long>()
+        private var thumbsUpSequenceRunning = false
+
+        private fun markThumbsUpAnimationSeen(messageId: Long): Boolean {
+            val preferences = getSharedPreferences("reaction_animation_seen", MODE_PRIVATE)
+            val seen = preferences.getStringSet("thumbs_up_message_ids", emptySet())
+                ?.toMutableSet() ?: mutableSetOf()
+            if (!seen.add(messageId.toString())) return false
+            preferences.edit().putStringSet("thumbs_up_message_ids", seen).apply()
+            return true
+        }
+
+        private fun queueThumbsUpAnimation(messageId: Long) {
+            if (markThumbsUpAnimationSeen(messageId) && messageId !in pendingThumbsUpAnimations) {
+                pendingThumbsUpAnimations.add(messageId)
+            }
+            playNextThumbsUpAnimation()
+        }
+
+        private fun playNextThumbsUpAnimation() {
+            if (thumbsUpSequenceRunning || pendingThumbsUpAnimations.isEmpty()) return
+            val messageId = pendingThumbsUpAnimations.removeAt(0)
+            val position = messages.indexOfFirst { it.id == messageId }
+            if (position == -1) {
+                playNextThumbsUpAnimation()
+                return
+            }
+            val holder = transcript.findViewHolderForAdapterPosition(position) as? MessageViewHolder
+            val badge = holder?.reaction
+            val animation = holder?.reactionAnimation
+            val surface = holder?.surface
+            if (holder == null || badge == null || animation == null || surface == null || !holder.itemView.isAttachedToWindow) {
+                // The row may be in the middle of a RecyclerView layout pass. Try again
+                // after the next bind rather than marking a detached view as animated.
+                pendingThumbsUpAnimations.add(0, messageId)
+                return
+            }
+            thumbsUpSequenceRunning = true
+            playThumbsUpSequence(badge, animation, surface) {
+                thumbsUpSequenceRunning = false
+                playNextThumbsUpAnimation()
+            }
+        }
 
         fun resetReactionAnimationBaseline() {
             renderedReactions.clear()
@@ -503,8 +553,9 @@ private inner class MessageAdapter :
         fun prepareReactionAnimation(messageId: Long) {
             // The chat row is hidden behind the focus snapshot while the picker
             // is open. Mark the new value as known so binding won't animate invisibly.
-            renderedReactions[messageId] =
-                SmsReactionStore.reactionFor(this@ConversationActivity, messageId)
+            val reaction = SmsReactionStore.reactionFor(this@ConversationActivity, messageId)
+            renderedReactions[messageId] = reaction
+            if (reaction == "👍") markThumbsUpAnimationSeen(messageId)
         }
 
         fun animateReactionForMessage(messageId: Long) {
@@ -515,10 +566,23 @@ private inner class MessageAdapter :
             val surface = holder.surface ?: return
             val reaction = SmsReactionStore.reactionFor(this@ConversationActivity, messageId)
             if (reaction.isNullOrBlank()) return
-            badge.text = reaction
             badge.visibility = View.VISIBLE
-            animateReactionBadge(badge, surface)
-            showReactionEffect(badge, reaction)
+            if (reaction == "👍") {
+                val animation = holder.reactionAnimation ?: return
+                holder.reactionText?.visibility = View.GONE
+                animation.visibility = View.VISIBLE
+                if (!animation.isAnimating) animation.playAnimation()
+                thumbsUpSequenceRunning = true
+                playThumbsUpSequence(badge, animation, surface) {
+                    thumbsUpSequenceRunning = false
+                    playNextThumbsUpAnimation()
+                }
+            } else {
+                holder.reactionText?.text = reaction
+                holder.reactionText?.visibility = View.VISIBLE
+                animateReactionBadge(badge, surface)
+                showReactionEffect(badge, reaction)
+            }
         }
 
         fun setEmptyText(value: String) {
@@ -549,7 +613,7 @@ private inner class MessageAdapter :
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): MessageViewHolder {
             if (viewType == VIEW_TYPE_EMPTY) {
-                return MessageViewHolder(emptyLabel(emptyText), null, null, null, null, null)
+                return MessageViewHolder(emptyLabel(emptyText), null, null, null, null, null, null, null)
             }
 
             val row = LinearLayout(this@ConversationActivity).apply {
@@ -574,28 +638,43 @@ private inner class MessageAdapter :
                 gravity = Gravity.END
                 setPadding(0, dp(4), 0, 0)
             }
-            val reaction = TextView(this@ConversationActivity).apply {
-                textSize = 16f
-                gravity = Gravity.CENTER
-                minHeight = dp(30)
-                setPadding(dp(9), dp(3), dp(9), dp(3))
+            val reaction = FrameLayout(this@ConversationActivity).apply {
                 elevation = dp(2).toFloat()
                 visibility = View.GONE
+                background = rounded(colors.surface, 18, colors.outline)
             }
+            val reactionText = TextView(this@ConversationActivity).apply {
+                textSize = 16f
+                gravity = Gravity.CENTER
+                setTextColor(colors.text)
+                visibility = View.GONE
+            }
+            val reactionAnimation = LottieAnimationView(this@ConversationActivity).apply {
+                setAnimation(R.raw.reaction_thumbs_up)
+                repeatCount = LottieDrawable.INFINITE
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                visibility = View.GONE
+            }
+            reaction.addView(reactionText, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+            ))
+            reaction.addView(reactionAnimation, FrameLayout.LayoutParams(
+                dp(42), dp(42), Gravity.CENTER
+            ))
             surface.addView(body)
             surface.addView(time)
             bubble.addView(surface, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ))
             bubble.addView(reaction, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                dp(46), dp(42)
             ).apply { topMargin = dp(3) })
             // Keep each message bubble content-sized and let the row align it
             // to the sender's side. This preserves the original chat appearance.
             row.addView(bubble, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ))
-            return MessageViewHolder(row, bubble, surface, body, time, reaction)
+            return MessageViewHolder(row, bubble, surface, body, time, reaction, reactionText, reactionAnimation)
         }
 
         override fun onBindViewHolder(holder: MessageViewHolder, position: Int) {
@@ -611,14 +690,31 @@ private inner class MessageAdapter :
             val body = holder.body ?: return
             val time = holder.time ?: return
             val reactionView = holder.reaction ?: return
+            val reactionText = holder.reactionText ?: return
+            val reactionAnimation = holder.reactionAnimation ?: return
             val bubbleMax = (resources.displayMetrics.widthPixels * 0.74f).toInt()
 
             surface.background = rounded(if (outgoing) colors.brand else colors.surfaceVariant, 18)
             val reaction = SmsReactionStore.reactionFor(this@ConversationActivity, message.id)
             val previousReaction = renderedReactions.put(message.id, reaction)
-            if (animateReactionChanges && !reaction.isNullOrBlank() && previousReaction != reaction) {
-                animateReactionBadge(reactionView, surface)
+            val hasNewReaction = animateReactionChanges && !reaction.isNullOrBlank() && previousReaction != reaction
+            body.text = message.body
+            if (reaction == "👍") {
+                reactionText.visibility = View.GONE
+                reactionAnimation.visibility = View.VISIBLE
+                if (!reactionAnimation.isAnimating) reactionAnimation.playAnimation()
+                reactionView.visibility = View.VISIBLE
+                reactionView.post {
+                    if (reactionView.isAttachedToWindow && holder.bindingAdapterPosition != RecyclerView.NO_POSITION) {
+                        queueThumbsUpAnimation(message.id)
+                    }
+                }
             } else {
+                reactionAnimation.cancelAnimation()
+                reactionAnimation.visibility = View.GONE
+                reactionText.text = reaction.orEmpty()
+                reactionText.visibility = if (reaction.isNullOrBlank()) View.GONE else View.VISIBLE
+                reactionView.visibility = if (reaction.isNullOrBlank()) View.GONE else View.VISIBLE
                 reactionView.animate().cancel()
                 reactionView.scaleX = 1f
                 reactionView.scaleY = 1f
@@ -627,12 +723,10 @@ private inner class MessageAdapter :
                 surface.animate().cancel()
                 surface.scaleX = 1f
                 surface.scaleY = 1f
+                if (hasNewReaction) {
+                    animateReactionBadge(reactionView, surface)
+                }
             }
-            body.text = message.body
-            reactionView.text = reaction.orEmpty()
-            reactionView.visibility = if (reaction.isNullOrBlank()) View.GONE else View.VISIBLE
-            reactionView.background = rounded(colors.surface, 18, colors.outline)
-            reactionView.setTextColor(colors.text)
             (reactionView.layoutParams as? LinearLayout.LayoutParams)?.gravity = if (outgoing) Gravity.RIGHT else Gravity.LEFT
             bubble.gravity = if (outgoing) Gravity.RIGHT else Gravity.LEFT
             body.maxWidth = bubbleMax
@@ -659,7 +753,7 @@ private inner class MessageAdapter :
      * A short pop-and-settle animation inspired by Google Messages reactions.
      * It only animates the local badge; SMS delivery and persistence stay unchanged.
      */
-    private fun animateReactionBadge(badge: TextView, messageSurface: View) {
+    private fun animateReactionBadge(badge: View, messageSurface: View) {
         badge.animate().cancel()
         messageSurface.animate().cancel()
         badge.visibility = View.VISIBLE
@@ -695,6 +789,102 @@ private inner class MessageAdapter :
             .start()
     }
 
+
+    /**
+     * Plays the thumbs-up celebration as a two-layer Lottie sequence, then
+     * moves the large thumb toward the message and reveals its continuously
+     * looping in-bubble animation.
+     */
+    private fun playThumbsUpSequence(
+        badge: FrameLayout,
+        badgeAnimation: LottieAnimationView,
+        messageSurface: View,
+        onFinished: () -> Unit
+    ) {
+        if (!badge.isAttachedToWindow || !::overlayLayer.isInitialized) {
+            badge.visibility = View.VISIBLE
+            if (!badgeAnimation.isAnimating) badgeAnimation.playAnimation()
+            onFinished()
+            return
+        }
+
+        overlayLayer.removeAllViews()
+        val stage = FrameLayout(this)
+        val flying = LottieAnimationView(this).apply {
+            setAnimation(R.raw.thumbsupflying)
+            repeatCount = 0
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }
+        val hero = LottieAnimationView(this).apply {
+            setAnimation(R.raw.reaction_thumbs_up)
+            repeatCount = 0
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }
+
+        stage.addView(flying, FrameLayout.LayoutParams(dp(270), dp(520), Gravity.CENTER))
+        stage.addView(hero, FrameLayout.LayoutParams(dp(176), dp(224), Gravity.CENTER))
+        overlayLayer.addView(stage, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+        overlayLayer.visibility = View.VISIBLE
+        overlayLayer.alpha = 1f
+        badge.visibility = View.INVISIBLE
+        badgeAnimation.pauseAnimation()
+
+        var completedAnimations = 0
+        var hasFinished = false
+        val completionListener = object : Animator.AnimatorListener {
+            override fun onAnimationStart(animation: Animator) = Unit
+            override fun onAnimationRepeat(animation: Animator) = Unit
+            override fun onAnimationCancel(animation: Animator) = finishIfReady()
+            override fun onAnimationEnd(animation: Animator) = finishIfReady()
+
+            private fun finishIfReady() {
+                completedAnimations++
+                if (completedAnimations < 2 || hasFinished) return
+                hasFinished = true
+
+                val badgeLocation = IntArray(2)
+                val overlayLocation = IntArray(2)
+                badge.getLocationOnScreen(badgeLocation)
+                overlayLayer.getLocationOnScreen(overlayLocation)
+                val destinationX = badgeLocation[0] - overlayLocation[0] + badge.width / 2f
+                val destinationY = badgeLocation[1] - overlayLocation[1] + badge.height / 2f
+
+                hero.animate()
+                    .translationX(destinationX - overlayLayer.width / 2f)
+                    .translationY(destinationY - overlayLayer.height / 2f)
+                    .scaleX(0.28f)
+                    .scaleY(0.28f)
+                    .setDuration(320)
+                    .setInterpolator(OvershootInterpolator(1.15f))
+                    .withEndAction {
+                        overlayLayer.removeAllViews()
+                        overlayLayer.visibility = View.INVISIBLE
+                        badge.visibility = View.VISIBLE
+                        badgeAnimation.progress = 0f
+                        badgeAnimation.repeatCount = LottieDrawable.INFINITE
+                        badgeAnimation.playAnimation()
+                        messageSurface.animate().cancel()
+                        messageSurface.scaleX = 0.985f
+                        messageSurface.scaleY = 0.985f
+                        messageSurface.animate()
+                            .scaleX(1f)
+                            .scaleY(1f)
+                            .setDuration(220)
+                            .setInterpolator(OvershootInterpolator(1.4f))
+                            .start()
+                        onFinished()
+                    }
+                    .start()
+            }
+        }
+        hero.addAnimatorListener(completionListener)
+        flying.addAnimatorListener(completionListener)
+        hero.playAnimation()
+        flying.playAnimation()
+    }
 
     /**
      * Plays a reaction-specific burst above the real message badge after the
