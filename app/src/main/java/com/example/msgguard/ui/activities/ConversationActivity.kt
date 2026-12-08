@@ -690,7 +690,9 @@ private inner class MessageAdapter :
 
             surface.background = rounded(if (outgoing) colors.brand else colors.surfaceVariant, 18)
             val reaction = SmsReactionStore.reactionFor(this@ConversationActivity, message.id)
-            renderedReactions.put(message.id, reaction)
+            val previousReaction = renderedReactions.put(message.id, reaction)
+            val hasNewReaction = animateReactionChanges && !reaction.isNullOrBlank() && previousReaction != reaction
+            body.text = message.body
             if (reaction == "👍") {
                 reactionText.visibility = View.GONE
                 reactionAnimation.visibility = View.VISIBLE
@@ -712,7 +714,10 @@ private inner class MessageAdapter :
                 reactionView.scaleY = 1f
                 reactionView.alpha = 1f
                 reactionView.translationY = 0f
-                if (animateReactionChanges && !reaction.isNullOrBlank()) {
+                surface.animate().cancel()
+                surface.scaleX = 1f
+                surface.scaleY = 1f
+                if (hasNewReaction) {
                     animateReactionBadge(reactionView, surface)
                 }
             }
