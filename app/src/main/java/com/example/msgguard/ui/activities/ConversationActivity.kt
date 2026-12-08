@@ -567,6 +567,9 @@ private inner class MessageAdapter :
             badge.visibility = View.VISIBLE
             if (reaction == "👍") {
                 val animation = holder.reactionAnimation ?: return
+                holder.reactionText?.visibility = View.GONE
+                animation.visibility = View.VISIBLE
+                if (!animation.isAnimating) animation.playAnimation()
                 thumbsUpSequenceRunning = true
                 playThumbsUpSequence(badge, animation, surface) {
                     thumbsUpSequenceRunning = false
@@ -574,6 +577,7 @@ private inner class MessageAdapter :
                 }
             } else {
                 holder.reactionText?.text = reaction
+                holder.reactionText?.visibility = View.VISIBLE
                 animateReactionBadge(badge, surface)
                 showReactionEffect(badge, reaction)
             }
