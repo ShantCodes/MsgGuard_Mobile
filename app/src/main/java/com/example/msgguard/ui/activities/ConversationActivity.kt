@@ -56,6 +56,7 @@ import com.example.msgguard.sms.SmsDatabase
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.airbnb.lottie.LottieAnimationView
 import com.airbnb.lottie.LottieDrawable
+import com.airbnb.lottie.RenderMode
 import java.text.DateFormat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -702,12 +703,10 @@ private inner class MessageAdapter :
             if (reaction == "👍") {
                 reactionText.visibility = View.GONE
                 reactionAnimation.visibility = View.VISIBLE
-                if (!reactionAnimation.isAnimating) reactionAnimation.playAnimation()
                 reactionView.visibility = View.VISIBLE
-                reactionView.post {
-                    if (reactionView.isAttachedToWindow && holder.bindingAdapterPosition != RecyclerView.NO_POSITION) {
-                        queueThumbsUpAnimation(message.id)
-                    }
+                // The badge animation is started only when its row enters the visible window.
+                if (reactionAnimation.isAttachedToWindow && reactionAnimation.isShown && !reactionAnimation.isAnimating) {
+                    reactionAnimation.playAnimation()
                 }
             } else {
                 reactionAnimation.cancelAnimation()
@@ -746,6 +745,30 @@ private inner class MessageAdapter :
                 showMessageActions(message, holder.bubble ?: holder.itemView)
                 true
             }
+        }
+
+        override fun onViewAttachedToWindow(holder: MessageViewHolder) {
+            super.onViewAttachedToWindow(holder)
+            val position = holder.bindingAdapterPosition
+            if (position == RecyclerView.NO_POSITION || messages.isEmpty() || position !in messages.indices) return
+            val message = messages[position]
+            if (SmsReactionStore.reactionFor(this@ConversationActivity, message.id) != "👍") return
+            val animation = holder.reactionAnimation ?: return
+            if (animation.isShown && !animation.isAnimating) animation.playAnimation()
+            queueThumbsUpAnimation(message.id)
+        }
+
+        override fun onViewDetachedFromWindow(holder: MessageViewHolder) {
+            holder.reactionAnimation?.pauseAnimation()
+            super.onViewDetachedFromWindow(holder)
+        }
+
+        override fun onViewRecycled(holder: MessageViewHolder) {
+            holder.reactionAnimation?.apply {
+                cancelAnimation()
+                progress = 0f
+            }
+            super.onViewRecycled(holder)
         }
     }
 
@@ -813,11 +836,13 @@ private inner class MessageAdapter :
         val flying = LottieAnimationView(this).apply {
             setAnimation(R.raw.thumbsupflying)
             repeatCount = 0
+            renderMode = RenderMode.HARDWARE
             scaleType = ImageView.ScaleType.FIT_CENTER
         }
         val hero = LottieAnimationView(this).apply {
             setAnimation(R.raw.reaction_thumbs_up)
             repeatCount = 0
+            renderMode = RenderMode.HARDWARE
             scaleType = ImageView.ScaleType.FIT_CENTER
         }
 
@@ -827,6 +852,19 @@ private inner class MessageAdapter :
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
         ))
+        // Suspend other visible looping badges while the full-screen sequence runs.
+        // This avoids several Lottie compositions competing for the UI/GPU at once.
+        val pausedBadgeAnimations = mutableListOf<LottieAnimationView>()
+        for (index in 0 until transcript.childCount) {
+            val child = transcript.getChildAt(index)
+            val holder = transcript.getChildViewHolder(child) as? MessageViewHolder ?: continue
+            val otherAnimation = holder.reactionAnimation ?: continue
+            if (otherAnimation !== badgeAnimation && otherAnimation.isAnimating) {
+                otherAnimation.pauseAnimation()
+                pausedBadgeAnimations.add(otherAnimation)
+            }
+        }
+
         overlayLayer.visibility = View.VISIBLE
         overlayLayer.alpha = 1f
         badge.visibility = View.INVISIBLE
@@ -866,6 +904,9 @@ private inner class MessageAdapter :
                         badgeAnimation.progress = 0f
                         badgeAnimation.repeatCount = LottieDrawable.INFINITE
                         badgeAnimation.playAnimation()
+                        pausedBadgeAnimations.forEach { paused ->
+                            if (paused.isAttachedToWindow && paused.isShown) paused.resumeAnimation()
+                        }
                         messageSurface.animate().cancel()
                         messageSurface.scaleX = 0.985f
                         messageSurface.scaleY = 0.985f
