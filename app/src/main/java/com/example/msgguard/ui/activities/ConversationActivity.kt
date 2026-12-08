@@ -620,6 +620,7 @@ private inner class MessageAdapter :
                 thumbsUpSequenceRunning = true
                 playThumbsUpSequence(badge, animation, surface) {
                     thumbsUpSequenceRunning = false
+                    playNextHeartAnimation()
                     playNextThumbsUpAnimation()
                 }
             } else if (reaction == "❤️") {
