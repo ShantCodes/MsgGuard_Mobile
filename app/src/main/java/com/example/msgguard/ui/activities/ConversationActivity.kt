@@ -920,6 +920,10 @@ private inner class MessageAdapter :
             if (position == RecyclerView.NO_POSITION || messages.isEmpty() || position !in messages.indices) return
             val message = messages[position]
             val reaction = SmsReactionStore.reactionFor(this@ConversationActivity, message.id)
+            if (reaction == "😂") {
+                queueLaughAnimation(message.id)
+                return
+            }
             if (reaction != "👍" && reaction != "❤️") return
             val animation = holder.reactionAnimation ?: return
             val resource = if (reaction == "❤️") R.raw.reaction_heart else R.raw.reaction_thumbs_up
