@@ -1831,6 +1831,101 @@ private inner class MessageAdapter :
             .show()
     }
 
+
+    private val linkPreviewCache = mutableMapOf<String, LinkPreviewData?>()
+
+    private fun bindLinkPreview(
+        message: SmsRecord,
+        container: LinearLayout,
+        outgoing: Boolean,
+        maxWidth: Int
+    ) {
+        val matcher = Patterns.WEB_URL.matcher(message.body)
+        if (!matcher.find()) {
+            container.visibility = View.GONE
+            container.removeAllViews()
+            container.tag = null
+            container.setOnClickListener(null)
+            return
+        }
+        val rawUrl = matcher.group().trimEnd('.', ',', '!', '?', ')', ']', '}')
+        val url = if (rawUrl.startsWith("http://", true) || rawUrl.startsWith("https://", true)) rawUrl else "https://$rawUrl"
+        container.tag = url
+        container.visibility = View.GONE
+        container.removeAllViews()
+        container.setOnClickListener {
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+        }
+        val cached = linkPreviewCache[url]
+        if (cached != null) {
+            showLinkPreview(container, cached, outgoing, maxWidth, url)
+            return
+        }
+        if (linkPreviewCache.containsKey(url)) return
+        uiScope.launch {
+            val preview = withContext(Dispatchers.IO) { LinkPreviewLoader.load(url) }
+            linkPreviewCache[url] = preview
+            if (container.tag == url && preview != null) {
+                showLinkPreview(container, preview, outgoing, maxWidth, url)
+            }
+        }
+    }
+
+    private fun showLinkPreview(
+        container: LinearLayout,
+        preview: LinkPreviewData,
+        outgoing: Boolean,
+        maxWidth: Int,
+        url: String
+    ) {
+        if (container.tag != url) return
+        container.removeAllViews()
+        container.visibility = View.VISIBLE
+        container.background = rounded(
+            if (outgoing) Color.argb(38, 255, 255, 255) else colors.surface,
+            12,
+            if (outgoing) Color.argb(65, 255, 255, 255) else colors.outline
+        )
+        val image = preview.image?.let { bitmap ->
+            ImageView(this).apply {
+                setImageBitmap(bitmap)
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(116)
+                ).apply { bottomMargin = dp(7) }
+            }
+        }
+        if (image != null) container.addView(image)
+        val title = TextView(this).apply {
+            text = preview.title
+            textSize = 14f
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(if (outgoing) Color.WHITE else colors.text)
+            maxLines = 2
+        }
+        container.addView(title)
+        if (preview.description.isNotBlank()) {
+            container.addView(TextView(this).apply {
+                text = preview.description
+                textSize = 12f
+                setTextColor(if (outgoing) Color.argb(220, 255, 255, 255) else colors.muted)
+                maxLines = 3
+                setPadding(0, dp(3), 0, 0)
+            })
+        }
+        container.addView(TextView(this).apply {
+            text = preview.site
+            textSize = 11f
+            setTextColor(if (outgoing) Color.argb(190, 255, 255, 255) else colors.brand)
+            setPadding(0, dp(5), 0, 0)
+            maxLines = 1
+        })
+        container.maxWidth = maxWidth
+        container.setOnClickListener {
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+        }
+    }
+
     private fun caption(message: SmsRecord): String {
         val time = DateFormat.getTimeInstance(DateFormat.SHORT).format(message.date)
         return when {
