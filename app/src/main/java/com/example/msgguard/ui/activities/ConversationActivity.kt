@@ -502,8 +502,9 @@ private inner class MessageAdapter :
         }
 
         private fun queueThumbsUpAnimation(messageId: Long) {
-            if (!markThumbsUpAnimationSeen(messageId)) return
-            if (messageId !in pendingThumbsUpAnimations) pendingThumbsUpAnimations.add(messageId)
+            if (markThumbsUpAnimationSeen(messageId) && messageId !in pendingThumbsUpAnimations) {
+                pendingThumbsUpAnimations.add(messageId)
+            }
             playNextThumbsUpAnimation()
         }
 
