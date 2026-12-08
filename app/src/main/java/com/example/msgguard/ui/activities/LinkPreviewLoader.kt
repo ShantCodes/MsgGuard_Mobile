@@ -100,7 +100,7 @@ object LinkPreviewLoader {
         Html.fromHtml(value, Html.FROM_HTML_MODE_LEGACY).toString().trim()
 
     private val META = Regex("<meta\\b[^>]*>", RegexOption.IGNORE_CASE)
-    private val ATTRIBUTE = Regex("""([\\w:-]+)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))""")
+    private val ATTRIBUTE = Regex("""([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""")
     private val TITLE = Regex("<title[^>]*>(.*?)</title>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
     private const val MAX_HTML_BYTES = 1024 * 1024
     private const val MAX_IMAGE_BYTES = 2 * 1024 * 1024
