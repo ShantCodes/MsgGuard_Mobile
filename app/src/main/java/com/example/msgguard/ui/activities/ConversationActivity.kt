@@ -28,6 +28,9 @@ import android.provider.Telephony
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
+import android.text.method.LinkMovementMethod
+import android.text.util.Linkify
+import android.util.Patterns
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -71,6 +74,7 @@ private class MessageViewHolder(
     val bubble: LinearLayout?,
     val surface: LinearLayout?,
     val body: TextView?,
+    val linkPreview: LinearLayout?,
     val time: TextView?,
     val reaction: FrameLayout?,
     val reactionText: TextView?,
@@ -817,7 +821,7 @@ private inner class MessageAdapter :
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): MessageViewHolder {
             if (viewType == VIEW_TYPE_EMPTY) {
-                return MessageViewHolder(emptyLabel(emptyText), null, null, null, null, null, null, null)
+                return MessageViewHolder(emptyLabel(emptyText), null, null, null, null, null, null, null, null)
             }
 
             val row = LinearLayout(this@ConversationActivity).apply {
@@ -841,6 +845,14 @@ private inner class MessageAdapter :
                 setPadding(dp(14), dp(10), dp(14), dp(8))
             }
             val body = TextView(this@ConversationActivity).apply { textSize = 16f }
+            val linkPreview = LinearLayout(this@ConversationActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                visibility = View.GONE
+                setPadding(dp(9), dp(8), dp(9), dp(8))
+                background = rounded(Color.WHITE, 12, Color.argb(55, 0, 0, 0))
+                isClickable = true
+                isFocusable = true
+            }
             val time = TextView(this@ConversationActivity).apply {
                 textSize = 11f
                 gravity = Gravity.END
@@ -873,6 +885,9 @@ private inner class MessageAdapter :
                 dp(42), dp(42), Gravity.CENTER
             ))
             surface.addView(body)
+            surface.addView(linkPreview, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(7) })
             surface.addView(time)
             bubble.addView(surface, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
@@ -885,7 +900,7 @@ private inner class MessageAdapter :
             row.addView(bubble, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ))
-            return MessageViewHolder(row, bubble, surface, body, time, reaction, reactionText, reactionAnimation)
+            return MessageViewHolder(row, bubble, surface, body, linkPreview, time, reaction, reactionText, reactionAnimation)
         }
 
         override fun onBindViewHolder(holder: MessageViewHolder, position: Int) {
@@ -908,8 +923,14 @@ private inner class MessageAdapter :
             surface.background = rounded(if (outgoing) colors.brand else colors.surfaceVariant, 18)
             val reaction = SmsReactionStore.reactionFor(this@ConversationActivity, message.id)
             val previousReaction = renderedReactions.put(message.id, reaction)
-            val hasNewReaction = animateReactionChanges && !reaction.isNullOrBlank() && previousReaction != reaction
+            val hasIncomingReaction = SmsReactionStore.consumeIncomingAnimation(this@ConversationActivity, message.id)
+            val hasNewReaction = (animateReactionChanges && !reaction.isNullOrBlank() && previousReaction != reaction) || hasIncomingReaction
             body.text = message.body
+            Linkify.addLinks(body, Linkify.WEB_URLS)
+            body.movementMethod = LinkMovementMethod.getInstance()
+            body.linksClickable = true
+            body.setLinkTextColor(if (outgoing) Color.WHITE else Color.rgb(25, 118, 210))
+            holder.linkPreview?.let { bindLinkPreview(message, it, outgoing, bubbleMax) }
             // Give the resting heart badge more visual weight without changing
             // the full-screen reaction sequence or its hero animation.
             val isHeartReaction = reaction == "❤️"
@@ -1921,6 +1942,90 @@ private inner class MessageAdapter :
             maxLines = 1
         })
         container.maxWidth = maxWidth
+        container.setOnClickListener {
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+        }
+    }
+
+
+    private val linkPreviewCache = mutableMapOf<String, LinkPreviewData?>()
+
+    private fun bindLinkPreview(message: SmsRecord, container: LinearLayout, outgoing: Boolean, maxWidth: Int) {
+        val matcher = Patterns.WEB_URL.matcher(message.body)
+        if (!matcher.find()) {
+            container.visibility = View.GONE
+            container.removeAllViews()
+            container.tag = null
+            container.setOnClickListener(null)
+            return
+        }
+        val rawUrl = matcher.group().trimEnd('.', ',', '!', '?', ')', ']', '}')
+        val url = if (rawUrl.startsWith("http://", true) || rawUrl.startsWith("https://", true)) rawUrl else "https://$rawUrl"
+        container.tag = url
+        container.visibility = View.GONE
+        container.removeAllViews()
+        val cached = linkPreviewCache[url]
+        if (cached != null) {
+            showLinkPreview(container, cached, outgoing, maxWidth, url)
+            return
+        }
+        if (linkPreviewCache.containsKey(url)) return
+        uiScope.launch {
+            val preview = withContext(Dispatchers.IO) { LinkPreviewLoader.load(url) }
+            linkPreviewCache[url] = preview
+            if (container.tag == url && preview != null) showLinkPreview(container, preview, outgoing, maxWidth, url)
+        }
+    }
+
+    private fun showLinkPreview(
+        container: LinearLayout,
+        preview: LinkPreviewData,
+        outgoing: Boolean,
+        maxWidth: Int,
+        url: String
+    ) {
+        if (container.tag != url) return
+        container.removeAllViews()
+        container.visibility = View.VISIBLE
+        container.background = rounded(
+            if (outgoing) Color.argb(38, 255, 255, 255) else colors.surface,
+            12,
+            if (outgoing) Color.argb(65, 255, 255, 255) else colors.outline
+        )
+        preview.image?.let { bitmap ->
+            container.addView(ImageView(this).apply {
+                setImageBitmap(bitmap)
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(116))
+                    .apply { bottomMargin = dp(7) }
+            })
+        }
+        container.addView(TextView(this).apply {
+            text = preview.title
+            textSize = 14f
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(if (outgoing) Color.WHITE else colors.text)
+            maxLines = 2
+            maxWidth = maxWidth
+        })
+        if (preview.description.isNotBlank()) {
+            container.addView(TextView(this).apply {
+                text = preview.description
+                textSize = 12f
+                setTextColor(if (outgoing) Color.argb(220, 255, 255, 255) else colors.muted)
+                maxLines = 3
+                maxWidth = maxWidth
+                setPadding(0, dp(3), 0, 0)
+            })
+        }
+        container.addView(TextView(this).apply {
+            text = preview.site
+            textSize = 11f
+            setTextColor(if (outgoing) Color.argb(190, 255, 255, 255) else colors.brand)
+            setPadding(0, dp(5), 0, 0)
+            maxLines = 1
+            maxWidth = maxWidth
+        })
         container.setOnClickListener {
             runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
         }
