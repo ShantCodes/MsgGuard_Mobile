@@ -759,6 +759,15 @@ private inner class MessageAdapter :
             val previousReaction = renderedReactions.put(message.id, reaction)
             val hasNewReaction = animateReactionChanges && !reaction.isNullOrBlank() && previousReaction != reaction
             body.text = message.body
+            // Give the resting heart badge more visual weight without changing
+            // the full-screen reaction sequence or its hero animation.
+            val isHeartReaction = reaction == "❤️"
+            reactionView.layoutParams = (reactionView.layoutParams as LinearLayout.LayoutParams).apply {
+                width = dp(if (isHeartReaction) 56 else 46)
+                height = dp(if (isHeartReaction) 54 else 42)
+            }
+            reactionAnimation.scaleX = if (isHeartReaction) 1.25f else 1f
+            reactionAnimation.scaleY = if (isHeartReaction) 1.25f else 1f
             if (reaction == "👍" || reaction == "❤️") {
                 val animationResource = if (reaction == "❤️") R.raw.reaction_heart else R.raw.reaction_thumbs_up
                 if (reactionAnimation.tag != animationResource) {
