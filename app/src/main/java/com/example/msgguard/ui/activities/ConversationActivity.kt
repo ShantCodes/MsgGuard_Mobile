@@ -732,6 +732,8 @@ private inner class MessageAdapter :
 
             val row = LinearLayout(this@ConversationActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
+                clipChildren = false
+                clipToPadding = false
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(0, dp(7), 0, 0)
                 layoutParams = RecyclerView.LayoutParams(
@@ -741,6 +743,8 @@ private inner class MessageAdapter :
             }
             val bubble = LinearLayout(this@ConversationActivity).apply {
                 orientation = LinearLayout.VERTICAL
+                clipChildren = false
+                clipToPadding = false
             }
             val surface = LinearLayout(this@ConversationActivity).apply {
                 orientation = LinearLayout.VERTICAL
@@ -753,6 +757,8 @@ private inner class MessageAdapter :
                 setPadding(0, dp(4), 0, 0)
             }
             val reaction = FrameLayout(this@ConversationActivity).apply {
+                clipChildren = false
+                clipToPadding = false
                 elevation = dp(2).toFloat()
                 visibility = View.GONE
                 background = rounded(colors.surface, 18, colors.outline)
@@ -818,9 +824,14 @@ private inner class MessageAdapter :
             // the full-screen reaction sequence or its hero animation.
             val isHeartReaction = reaction == "❤️"
             reactionView.layoutParams = (reactionView.layoutParams as LinearLayout.LayoutParams).apply {
-                width = dp(if (isHeartReaction) 56 else 46)
-                height = dp(if (isHeartReaction) 54 else 42)
+                width = dp(if (isHeartReaction) 44 else 46)
+                height = dp(if (isHeartReaction) 40 else 42)
             }
+            reactionAnimation.layoutParams = FrameLayout.LayoutParams(
+                dp(if (isHeartReaction) 52 else 42),
+                dp(if (isHeartReaction) 52 else 42),
+                Gravity.CENTER
+            )
             reactionAnimation.scaleX = if (isHeartReaction) 1.25f else 1f
             reactionAnimation.scaleY = if (isHeartReaction) 1.25f else 1f
             if (reaction == "👍" || reaction == "❤️") {
