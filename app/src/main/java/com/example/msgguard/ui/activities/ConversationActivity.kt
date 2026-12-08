@@ -1,5 +1,7 @@
 package com.example.msgguard.ui.activities
 
+import com.example.msgguard.R
+
 import android.app.Activity
 import android.animation.Animator
 import android.content.BroadcastReceiver
