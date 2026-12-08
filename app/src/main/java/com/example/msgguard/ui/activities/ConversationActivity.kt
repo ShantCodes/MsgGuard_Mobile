@@ -492,31 +492,34 @@ private inner class MessageAdapter :
         private val renderedReactions = mutableMapOf<Long, String?>()
         private var hasReactionBaseline = false
         private var animateReactionChanges = false
-        private val pendingThumbsUpAnimations = mutableListOf<Long>()
-        private var thumbsUpSequenceRunning = false
+        private val pendingReactionAnimations = mutableListOf<Pair<Long, String>>()
+        private var reactionSequenceRunning = false
 
-        private fun markThumbsUpAnimationSeen(messageId: Long): Boolean {
+        private fun markReactionAnimationSeen(messageId: Long, reaction: String): Boolean {
+            val key = if (reaction == "👍") "thumbs_up_message_ids" else "heart_message_ids"
             val preferences = getSharedPreferences("reaction_animation_seen", MODE_PRIVATE)
-            val seen = preferences.getStringSet("thumbs_up_message_ids", emptySet())
-                ?.toMutableSet() ?: mutableSetOf()
+            val seen = preferences.getStringSet(key, emptySet())?.toMutableSet() ?: mutableSetOf()
             if (!seen.add(messageId.toString())) return false
-            preferences.edit().putStringSet("thumbs_up_message_ids", seen).apply()
+            preferences.edit().putStringSet(key, seen).apply()
             return true
         }
 
-        private fun queueThumbsUpAnimation(messageId: Long) {
-            if (markThumbsUpAnimationSeen(messageId) && messageId !in pendingThumbsUpAnimations) {
-                pendingThumbsUpAnimations.add(messageId)
+        private fun queueReactionAnimation(messageId: Long, reaction: String) {
+            if (reaction != "👍" && reaction != "❤️") return
+            if (markReactionAnimationSeen(messageId, reaction) &&
+                pendingReactionAnimations.none { it.first == messageId && it.second == reaction }
+            ) {
+                pendingReactionAnimations.add(messageId to reaction)
             }
-            playNextThumbsUpAnimation()
+            playNextReactionAnimation()
         }
 
-        private fun playNextThumbsUpAnimation() {
-            if (thumbsUpSequenceRunning || pendingThumbsUpAnimations.isEmpty()) return
-            val messageId = pendingThumbsUpAnimations.removeAt(0)
+        private fun playNextReactionAnimation() {
+            if (reactionSequenceRunning || pendingReactionAnimations.isEmpty()) return
+            val (messageId, reaction) = pendingReactionAnimations.removeAt(0)
             val position = messages.indexOfFirst { it.id == messageId }
             if (position == -1) {
-                playNextThumbsUpAnimation()
+                playNextReactionAnimation()
                 return
             }
             val holder = transcript.findViewHolderForAdapterPosition(position) as? MessageViewHolder
@@ -524,16 +527,36 @@ private inner class MessageAdapter :
             val animation = holder?.reactionAnimation
             val surface = holder?.surface
             if (holder == null || badge == null || animation == null || surface == null || !holder.itemView.isAttachedToWindow) {
-                // The row may be in the middle of a RecyclerView layout pass. Try again
-                // after the next bind rather than marking a detached view as animated.
-                pendingThumbsUpAnimations.add(0, messageId)
+                pendingReactionAnimations.add(0, messageId to reaction)
                 return
             }
-            thumbsUpSequenceRunning = true
-            playThumbsUpSequence(badge, animation, surface) {
-                thumbsUpSequenceRunning = false
-                playNextThumbsUpAnimation()
+            reactionSequenceRunning = true
+            playReactionSequence(messageId, reaction, badge, animation, surface) {
+                reactionSequenceRunning = false
+                playNextReactionAnimation()
             }
+        }
+
+        private fun playReactionSequence(
+            messageId: Long,
+            reaction: String,
+            badge: FrameLayout,
+            animation: LottieAnimationView,
+            surface: View,
+            onFinished: () -> Unit
+        ) {
+            val (backgroundRes, heroRes) = if (reaction == "👍") {
+                R.raw.thumbsupflying to R.raw.reaction_thumbs_up
+            } else {
+                R.raw.hearts_moving_from_center to R.raw.reaction_heart
+            }
+            animation.visibility = View.VISIBLE
+            animation.repeatCount = LottieDrawable.INFINITE
+            if (animation.tag != reaction) {
+                animation.setAnimation(if (reaction == "👍") R.raw.reaction_thumbs_up else R.raw.reaction_heart)
+                animation.tag = reaction
+            }
+            playLottieReactionSequence(badge, animation, surface, backgroundRes, heroRes, onFinished)
         }
 
         fun resetReactionAnimationBaseline() {
@@ -556,7 +579,7 @@ private inner class MessageAdapter :
             // is open. Mark the new value as known so binding won't animate invisibly.
             val reaction = SmsReactionStore.reactionFor(this@ConversationActivity, messageId)
             renderedReactions[messageId] = reaction
-            if (reaction == "👍") markThumbsUpAnimationSeen(messageId)
+            if (reaction == "👍" || reaction == "❤️") markReactionAnimationSeen(messageId, reaction)
         }
 
         fun animateReactionForMessage(messageId: Long) {
@@ -568,17 +591,20 @@ private inner class MessageAdapter :
             val reaction = SmsReactionStore.reactionFor(this@ConversationActivity, messageId)
             if (reaction.isNullOrBlank()) return
             badge.visibility = View.VISIBLE
-            if (reaction == "👍") {
+            if (reaction == "👍" || reaction == "❤️") {
                 val animation = holder.reactionAnimation ?: return
                 holder.reactionText?.visibility = View.GONE
                 animation.visibility = View.VISIBLE
-                if (!animation.isAnimating) animation.playAnimation()
-                thumbsUpSequenceRunning = true
-                playThumbsUpSequence(badge, animation, surface) {
-                    thumbsUpSequenceRunning = false
-                    playNextThumbsUpAnimation()
+                animation.repeatCount = LottieDrawable.INFINITE
+                animation.setAnimation(if (reaction == "👍") R.raw.reaction_thumbs_up else R.raw.reaction_heart)
+                animation.tag = reaction
+                reactionSequenceRunning = true
+                playReactionSequence(messageId, reaction, badge, animation, surface) {
+                    reactionSequenceRunning = false
+                    playNextReactionAnimation()
                 }
             } else {
+                holder.reactionAnimation?.visibility = View.GONE
                 holder.reactionText?.text = reaction
                 holder.reactionText?.visibility = View.VISIBLE
                 animateReactionBadge(badge, surface)
@@ -700,17 +726,30 @@ private inner class MessageAdapter :
             val previousReaction = renderedReactions.put(message.id, reaction)
             val hasNewReaction = animateReactionChanges && !reaction.isNullOrBlank() && previousReaction != reaction
             body.text = message.body
-            if (reaction == "👍") {
+            if (reaction == "👍" || reaction == "❤️") {
                 reactionText.visibility = View.GONE
                 reactionAnimation.visibility = View.VISIBLE
                 reactionView.visibility = View.VISIBLE
-                // The badge animation is started only when its row enters the visible window.
+                val expectedTag = reaction
+                if (reactionAnimation.tag != expectedTag) {
+                    reactionAnimation.setAnimation(if (reaction == "👍") R.raw.reaction_thumbs_up else R.raw.reaction_heart)
+                    reactionAnimation.tag = expectedTag
+                    reactionAnimation.repeatCount = LottieDrawable.INFINITE
+                }
                 if (reactionAnimation.isAttachedToWindow && reactionAnimation.isShown && !reactionAnimation.isAnimating) {
                     reactionAnimation.playAnimation()
+                }
+                if (hasNewReaction) {
+                    reactionView.post {
+                        if (reactionView.isAttachedToWindow && holder.bindingAdapterPosition != RecyclerView.NO_POSITION) {
+                            queueReactionAnimation(message.id, reaction)
+                        }
+                    }
                 }
             } else {
                 reactionAnimation.cancelAnimation()
                 reactionAnimation.visibility = View.GONE
+                reactionAnimation.tag = null
                 reactionText.text = reaction.orEmpty()
                 reactionText.visibility = if (reaction.isNullOrBlank()) View.GONE else View.VISIBLE
                 reactionView.visibility = if (reaction.isNullOrBlank()) View.GONE else View.VISIBLE
@@ -722,8 +761,13 @@ private inner class MessageAdapter :
                 surface.animate().cancel()
                 surface.scaleX = 1f
                 surface.scaleY = 1f
-                if (hasNewReaction) {
-                    animateReactionBadge(reactionView, surface)
+                if (hasNewReaction) animateReactionBadge(reactionView, surface)
+            }
+            reactionView.setOnClickListener {
+                when (reaction) {
+                    "👍", "❤️" -> animateReactionForMessage(message.id)
+                    "😂", "‼️", "❓", "👎" -> showReactionEffect(reactionView, reaction)
+                    else -> Unit
                 }
             }
             (reactionView.layoutParams as? LinearLayout.LayoutParams)?.gravity = if (outgoing) Gravity.RIGHT else Gravity.LEFT
@@ -752,10 +796,11 @@ private inner class MessageAdapter :
             val position = holder.bindingAdapterPosition
             if (position == RecyclerView.NO_POSITION || messages.isEmpty() || position !in messages.indices) return
             val message = messages[position]
-            if (SmsReactionStore.reactionFor(this@ConversationActivity, message.id) != "👍") return
+            val reaction = SmsReactionStore.reactionFor(this@ConversationActivity, message.id)
+            if (reaction != "👍" && reaction != "❤️") return
             val animation = holder.reactionAnimation ?: return
             if (animation.isShown && !animation.isAnimating) animation.playAnimation()
-            queueThumbsUpAnimation(message.id)
+            queueReactionAnimation(message.id, reaction)
         }
 
         override fun onViewDetachedFromWindow(holder: MessageViewHolder) {
@@ -818,10 +863,12 @@ private inner class MessageAdapter :
      * moves the large thumb toward the message and reveals its continuously
      * looping in-bubble animation.
      */
-    private fun playThumbsUpSequence(
+    private fun playLottieReactionSequence(
         badge: FrameLayout,
         badgeAnimation: LottieAnimationView,
         messageSurface: View,
+        backgroundAnimationRes: Int,
+        heroAnimationRes: Int,
         onFinished: () -> Unit
     ) {
         if (!badge.isAttachedToWindow || !::overlayLayer.isInitialized) {
@@ -834,13 +881,13 @@ private inner class MessageAdapter :
         overlayLayer.removeAllViews()
         val stage = FrameLayout(this)
         val flying = LottieAnimationView(this).apply {
-            setAnimation(R.raw.thumbsupflying)
+            setAnimation(backgroundAnimationRes)
             repeatCount = 0
             renderMode = RenderMode.HARDWARE
             scaleType = ImageView.ScaleType.FIT_CENTER
         }
         val hero = LottieAnimationView(this).apply {
-            setAnimation(R.raw.reaction_thumbs_up)
+            setAnimation(heroAnimationRes)
             repeatCount = 0
             renderMode = RenderMode.HARDWARE
             scaleType = ImageView.ScaleType.FIT_CENTER
