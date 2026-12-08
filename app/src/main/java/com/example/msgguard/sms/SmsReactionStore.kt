@@ -43,6 +43,7 @@ object SmsReactionStore {
             SystemSmsStore(context.applicationContext).saveIncoming(sender, body)
         }
         setReaction(context, original.id, parsed.emoji)
+        markIncomingAnimation(context, original.id)
         return true
     }
 
@@ -51,6 +52,22 @@ object SmsReactionStore {
     fun reactionFor(context: Context, messageId: Long): String? =
         context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
             .getString("message_$messageId", null)
+
+    /** Marks a newly received Tapback so an already-open chat always plays its large effect. */
+    fun consumeIncomingAnimation(context: Context, messageId: Long): Boolean {
+        val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+        val key = "incoming_animation_$messageId"
+        if (!preferences.getBoolean(key, false)) return false
+        preferences.edit().remove(key).apply()
+        return true
+    }
+
+    private fun markIncomingAnimation(context: Context, messageId: Long) {
+        context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("incoming_animation_$messageId", true)
+            .apply()
+    }
 
     /**
      * Restores reactions from the SMS compatibility records and removes those
