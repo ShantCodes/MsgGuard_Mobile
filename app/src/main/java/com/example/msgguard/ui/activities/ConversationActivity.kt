@@ -494,6 +494,8 @@ private inner class MessageAdapter :
         private var animateReactionChanges = false
         private val pendingThumbsUpAnimations = mutableListOf<Long>()
         private var thumbsUpSequenceRunning = false
+        private val pendingHeartAnimations = mutableListOf<Long>()
+        private var heartSequenceRunning = false
 
         private fun markThumbsUpAnimationSeen(messageId: Long): Boolean {
             val preferences = getSharedPreferences("reaction_animation_seen", MODE_PRIVATE)
@@ -504,6 +506,15 @@ private inner class MessageAdapter :
             return true
         }
 
+        private fun markHeartAnimationSeen(messageId: Long): Boolean {
+            val preferences = getSharedPreferences("reaction_animation_seen", MODE_PRIVATE)
+            val seen = preferences.getStringSet("heart_message_ids", emptySet())
+                ?.toMutableSet() ?: mutableSetOf()
+            if (!seen.add(messageId.toString())) return false
+            preferences.edit().putStringSet("heart_message_ids", seen).apply()
+            return true
+        }
+
         private fun queueThumbsUpAnimation(messageId: Long) {
             if (markThumbsUpAnimationSeen(messageId) && messageId !in pendingThumbsUpAnimations) {
                 pendingThumbsUpAnimations.add(messageId)
@@ -511,8 +522,39 @@ private inner class MessageAdapter :
             playNextThumbsUpAnimation()
         }
 
+        private fun queueHeartAnimation(messageId: Long) {
+            if (markHeartAnimationSeen(messageId) && messageId !in pendingHeartAnimations) {
+                pendingHeartAnimations.add(messageId)
+            }
+            playNextHeartAnimation()
+        }
+
+        private fun playNextHeartAnimation() {
+            if (heartSequenceRunning || thumbsUpSequenceRunning || pendingHeartAnimations.isEmpty()) return
+            val messageId = pendingHeartAnimations.removeAt(0)
+            val position = messages.indexOfFirst { it.id == messageId }
+            if (position == -1) {
+                playNextHeartAnimation()
+                return
+            }
+            val holder = transcript.findViewHolderForAdapterPosition(position) as? MessageViewHolder
+            val badge = holder?.reaction
+            val animation = holder?.reactionAnimation
+            val surface = holder?.surface
+            if (holder == null || badge == null || animation == null || surface == null || !holder.itemView.isAttachedToWindow) {
+                pendingHeartAnimations.add(0, messageId)
+                return
+            }
+            heartSequenceRunning = true
+            playHeartSequence(badge, animation, surface) {
+                heartSequenceRunning = false
+                playNextThumbsUpAnimation()
+                playNextHeartAnimation()
+            }
+        }
+
         private fun playNextThumbsUpAnimation() {
-            if (thumbsUpSequenceRunning || pendingThumbsUpAnimations.isEmpty()) return
+            if (thumbsUpSequenceRunning || heartSequenceRunning || pendingThumbsUpAnimations.isEmpty()) return
             val messageId = pendingThumbsUpAnimations.removeAt(0)
             val position = messages.indexOfFirst { it.id == messageId }
             if (position == -1) {
@@ -532,6 +574,7 @@ private inner class MessageAdapter :
             thumbsUpSequenceRunning = true
             playThumbsUpSequence(badge, animation, surface) {
                 thumbsUpSequenceRunning = false
+                playNextHeartAnimation()
                 playNextThumbsUpAnimation()
             }
         }
@@ -557,6 +600,7 @@ private inner class MessageAdapter :
             val reaction = SmsReactionStore.reactionFor(this@ConversationActivity, messageId)
             renderedReactions[messageId] = reaction
             if (reaction == "👍") markThumbsUpAnimationSeen(messageId)
+            if (reaction == "❤️") markHeartAnimationSeen(messageId)
         }
 
         fun animateReactionForMessage(messageId: Long) {
@@ -576,7 +620,21 @@ private inner class MessageAdapter :
                 thumbsUpSequenceRunning = true
                 playThumbsUpSequence(badge, animation, surface) {
                     thumbsUpSequenceRunning = false
+                    playNextHeartAnimation()
                     playNextThumbsUpAnimation()
+                }
+            } else if (reaction == "❤️") {
+                val animation = holder.reactionAnimation ?: return
+                holder.reactionText?.visibility = View.GONE
+                animation.setAnimation(R.raw.reaction_heart)
+                animation.tag = R.raw.reaction_heart
+                animation.repeatCount = 0
+                animation.visibility = View.VISIBLE
+                heartSequenceRunning = true
+                playHeartSequence(badge, animation, surface) {
+                    heartSequenceRunning = false
+                    playNextThumbsUpAnimation()
+                    playNextHeartAnimation()
                 }
             } else {
                 holder.reactionText?.text = reaction
@@ -652,6 +710,7 @@ private inner class MessageAdapter :
             }
             val reactionAnimation = LottieAnimationView(this@ConversationActivity).apply {
                 setAnimation(R.raw.reaction_thumbs_up)
+                tag = R.raw.reaction_thumbs_up
                 repeatCount = LottieDrawable.INFINITE
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 visibility = View.GONE
@@ -700,13 +759,22 @@ private inner class MessageAdapter :
             val previousReaction = renderedReactions.put(message.id, reaction)
             val hasNewReaction = animateReactionChanges && !reaction.isNullOrBlank() && previousReaction != reaction
             body.text = message.body
-            if (reaction == "👍") {
+            if (reaction == "👍" || reaction == "❤️") {
+                val animationResource = if (reaction == "❤️") R.raw.reaction_heart else R.raw.reaction_thumbs_up
+                if (reactionAnimation.tag != animationResource) {
+                    reactionAnimation.setAnimation(animationResource)
+                    reactionAnimation.tag = animationResource
+                }
+                reactionAnimation.repeatCount = LottieDrawable.INFINITE
                 reactionText.visibility = View.GONE
                 reactionAnimation.visibility = View.VISIBLE
                 reactionView.visibility = View.VISIBLE
-                // The badge animation is started only when its row enters the visible window.
                 if (reactionAnimation.isAttachedToWindow && reactionAnimation.isShown && !reactionAnimation.isAnimating) {
                     reactionAnimation.playAnimation()
+                }
+                if (hasNewReaction) {
+                    if (reaction == "❤️") queueHeartAnimation(message.id)
+                    else queueThumbsUpAnimation(message.id)
                 }
             } else {
                 reactionAnimation.cancelAnimation()
@@ -741,6 +809,30 @@ private inner class MessageAdapter :
             // Use absolute LEFT/RIGHT so the result is consistent in RTL and LTR locales.
             row.gravity = Gravity.CENTER_VERTICAL or if (outgoing) Gravity.RIGHT else Gravity.LEFT
             row.requestLayout()
+            reactionView.setOnClickListener {
+                val currentReaction = SmsReactionStore.reactionFor(this@ConversationActivity, message.id)
+                when (currentReaction) {
+                    "👍" -> {
+                        thumbsUpSequenceRunning = true
+                        playThumbsUpSequence(reactionView, reactionAnimation, surface) {
+                            thumbsUpSequenceRunning = false
+                            playNextHeartAnimation()
+                            playNextThumbsUpAnimation()
+                        }
+                    }
+                    "❤️" -> {
+                        reactionAnimation.setAnimation(R.raw.reaction_heart)
+                        reactionAnimation.tag = R.raw.reaction_heart
+                        heartSequenceRunning = true
+                        playHeartSequence(reactionView, reactionAnimation, surface) {
+                            heartSequenceRunning = false
+                            playNextThumbsUpAnimation()
+                            playNextHeartAnimation()
+                        }
+                    }
+                    else -> if (!currentReaction.isNullOrBlank()) showReactionEffect(reactionView, currentReaction)
+                }
+            }
             holder.itemView.setOnLongClickListener {
                 showMessageActions(message, holder.bubble ?: holder.itemView)
                 true
@@ -752,10 +844,16 @@ private inner class MessageAdapter :
             val position = holder.bindingAdapterPosition
             if (position == RecyclerView.NO_POSITION || messages.isEmpty() || position !in messages.indices) return
             val message = messages[position]
-            if (SmsReactionStore.reactionFor(this@ConversationActivity, message.id) != "👍") return
+            val reaction = SmsReactionStore.reactionFor(this@ConversationActivity, message.id)
+            if (reaction != "👍" && reaction != "❤️") return
             val animation = holder.reactionAnimation ?: return
+            val resource = if (reaction == "❤️") R.raw.reaction_heart else R.raw.reaction_thumbs_up
+            if (animation.tag != resource) {
+                animation.setAnimation(resource)
+                animation.tag = resource
+            }
             if (animation.isShown && !animation.isAnimating) animation.playAnimation()
-            queueThumbsUpAnimation(message.id)
+            if (reaction == "❤️") queueHeartAnimation(message.id) else queueThumbsUpAnimation(message.id)
         }
 
         override fun onViewDetachedFromWindow(holder: MessageViewHolder) {
@@ -925,6 +1023,117 @@ private inner class MessageAdapter :
         flying.addAnimatorListener(completionListener)
         hero.playAnimation()
         flying.playAnimation()
+    }
+
+    /**
+     * Plays the heart burst in the background while the main heart animation
+     * grows, then moves the heart into its persistent reaction badge.
+     */
+    private fun playHeartSequence(
+        badge: FrameLayout,
+        badgeAnimation: LottieAnimationView,
+        messageSurface: View,
+        onFinished: () -> Unit
+    ) {
+        if (!badge.isAttachedToWindow || !::overlayLayer.isInitialized) {
+            badge.visibility = View.VISIBLE
+            badgeAnimation.repeatCount = LottieDrawable.INFINITE
+            if (!badgeAnimation.isAnimating) badgeAnimation.playAnimation()
+            onFinished()
+            return
+        }
+
+        overlayLayer.removeAllViews()
+        val stage = FrameLayout(this)
+        val background = LottieAnimationView(this).apply {
+            setAnimation(R.raw.hearts_moving_from_center)
+            repeatCount = 0
+            renderMode = RenderMode.HARDWARE
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }
+        val hero = LottieAnimationView(this).apply {
+            setAnimation(R.raw.reaction_heart)
+            repeatCount = 0
+            renderMode = RenderMode.HARDWARE
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }
+        stage.addView(background, FrameLayout.LayoutParams(dp(270), dp(520), Gravity.CENTER))
+        stage.addView(hero, FrameLayout.LayoutParams(dp(176), dp(224), Gravity.CENTER))
+        overlayLayer.addView(stage, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+
+        val pausedBadgeAnimations = mutableListOf<LottieAnimationView>()
+        for (index in 0 until transcript.childCount) {
+            val child = transcript.getChildAt(index)
+            val holder = transcript.getChildViewHolder(child) as? MessageViewHolder ?: continue
+            val other = holder.reactionAnimation ?: continue
+            if (other !== badgeAnimation && other.isAnimating) {
+                other.pauseAnimation()
+                pausedBadgeAnimations.add(other)
+            }
+        }
+
+        overlayLayer.visibility = View.VISIBLE
+        overlayLayer.alpha = 1f
+        badge.visibility = View.INVISIBLE
+        badgeAnimation.pauseAnimation()
+
+        var completed = 0
+        var finished = false
+        val listener = object : Animator.AnimatorListener {
+            override fun onAnimationStart(animation: Animator) = Unit
+            override fun onAnimationRepeat(animation: Animator) = Unit
+            override fun onAnimationCancel(animation: Animator) = completeIfReady()
+            override fun onAnimationEnd(animation: Animator) = completeIfReady()
+
+            private fun completeIfReady() {
+                completed++
+                if (completed < 2 || finished) return
+                finished = true
+                val badgeLocation = IntArray(2)
+                val overlayLocation = IntArray(2)
+                badge.getLocationOnScreen(badgeLocation)
+                overlayLayer.getLocationOnScreen(overlayLocation)
+                val destinationX = badgeLocation[0] - overlayLocation[0] + badge.width / 2f
+                val destinationY = badgeLocation[1] - overlayLocation[1] + badge.height / 2f
+
+                hero.animate()
+                    .translationX(destinationX - overlayLayer.width / 2f)
+                    .translationY(destinationY - overlayLayer.height / 2f)
+                    .scaleX(0.28f)
+                    .scaleY(0.28f)
+                    .setDuration(320)
+                    .setInterpolator(OvershootInterpolator(1.15f))
+                    .withEndAction {
+                        overlayLayer.removeAllViews()
+                        overlayLayer.visibility = View.INVISIBLE
+                        badge.visibility = View.VISIBLE
+                        badgeAnimation.progress = 0f
+                        badgeAnimation.repeatCount = LottieDrawable.INFINITE
+                        badgeAnimation.playAnimation()
+                        pausedBadgeAnimations.forEach { paused ->
+                            if (paused.isAttachedToWindow && paused.isShown) paused.resumeAnimation()
+                        }
+                        messageSurface.animate().cancel()
+                        messageSurface.scaleX = 0.985f
+                        messageSurface.scaleY = 0.985f
+                        messageSurface.animate()
+                            .scaleX(1f)
+                            .scaleY(1f)
+                            .setDuration(220)
+                            .setInterpolator(OvershootInterpolator(1.4f))
+                            .start()
+                        onFinished()
+                    }
+                    .start()
+            }
+        }
+        hero.addAnimatorListener(listener)
+        background.addAnimatorListener(listener)
+        hero.playAnimation()
+        background.playAnimation()
     }
 
     /**
