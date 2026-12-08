@@ -606,15 +606,15 @@ private inner class MessageAdapter :
             return true
         }
 
-        private fun queueThumbsUpAnimation(messageId: Long) {
-            if (markThumbsUpAnimationSeen(messageId) && messageId !in pendingThumbsUpAnimations) {
+        private fun queueThumbsUpAnimation(messageId: Long, force: Boolean = false) {
+            if ((force || markThumbsUpAnimationSeen(messageId)) && messageId !in pendingThumbsUpAnimations) {
                 pendingThumbsUpAnimations.add(messageId)
             }
             playNextThumbsUpAnimation()
         }
 
-        private fun queueHeartAnimation(messageId: Long) {
-            if (markHeartAnimationSeen(messageId) && messageId !in pendingHeartAnimations) {
+        private fun queueHeartAnimation(messageId: Long, force: Boolean = false) {
+            if ((force || markHeartAnimationSeen(messageId)) && messageId !in pendingHeartAnimations) {
                 pendingHeartAnimations.add(messageId)
             }
             playNextHeartAnimation()
@@ -629,8 +629,8 @@ private inner class MessageAdapter :
             return true
         }
 
-        private fun queueLaughAnimation(messageId: Long) {
-            if (markLaughAnimationSeen(messageId) && messageId !in pendingLaughAnimations) {
+        private fun queueLaughAnimation(messageId: Long, force: Boolean = false) {
+            if ((force || markLaughAnimationSeen(messageId)) && messageId !in pendingLaughAnimations) {
                 pendingLaughAnimations.add(messageId)
             }
             playNextLaughAnimation()
@@ -964,9 +964,9 @@ private inner class MessageAdapter :
                 }
                 if (hasNewReaction) {
                     when (reaction) {
-                        "❤️" -> queueHeartAnimation(message.id)
-                        "😂" -> queueLaughAnimation(message.id)
-                        else -> queueThumbsUpAnimation(message.id)
+                        "❤️" -> queueHeartAnimation(message.id, force = hasIncomingReaction)
+                        "😂" -> queueLaughAnimation(message.id, force = hasIncomingReaction)
+                        else -> queueThumbsUpAnimation(message.id, force = hasIncomingReaction)
                     }
                 }
             } else {
@@ -984,8 +984,11 @@ private inner class MessageAdapter :
                 surface.scaleX = 1f
                 surface.scaleY = 1f
                 if (hasNewReaction) {
-                    if (reaction == "😂") queueLaughAnimation(message.id)
-                    else animateReactionBadge(reactionView, surface)
+                    if (reaction == "😂") queueLaughAnimation(message.id, force = hasIncomingReaction)
+                    else {
+                        animateReactionBadge(reactionView, surface)
+                        showReactionEffect(reactionView, reaction.orEmpty())
+                    }
                 }
             }
             (reactionView.layoutParams as? LinearLayout.LayoutParams)?.gravity = if (outgoing) Gravity.RIGHT else Gravity.LEFT
@@ -1003,6 +1006,11 @@ private inner class MessageAdapter :
             // Use absolute LEFT/RIGHT so the result is consistent in RTL and LTR locales.
             row.gravity = Gravity.CENTER_VERTICAL or if (outgoing) Gravity.RIGHT else Gravity.LEFT
             row.requestLayout()
+            holder.itemView.post {
+                playNextHeartAnimation()
+                playNextThumbsUpAnimation()
+                playNextLaughAnimation()
+            }
             reactionView.setOnClickListener {
                 val currentReaction = SmsReactionStore.reactionFor(this@ConversationActivity, message.id)
                 when (currentReaction) {
