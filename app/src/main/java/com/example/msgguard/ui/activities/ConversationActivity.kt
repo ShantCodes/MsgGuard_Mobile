@@ -4,6 +4,7 @@ import com.example.msgguard.R
 
 import android.app.Activity
 import android.animation.Animator
+import android.animation.ValueAnimator
 import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -75,6 +76,89 @@ private class MessageViewHolder(
     val reactionText: TextView?,
     val reactionAnimation: LottieAnimationView?
 ) : RecyclerView.ViewHolder(itemView)
+
+private class LaughingHaBurstView(context: Context) : View(context) {
+    private data class Ha(
+        val text: String,
+        val x: Float,
+        val y: Float,
+        val size: Float,
+        val rotation: Float,
+        val color: Int,
+        val delay: Float
+    )
+
+    private val items = listOf(
+        Ha("HA", 0.19f, 0.25f, 0.105f, -22f, Color.rgb(255, 211, 56), 0.00f),
+        Ha("ha", 0.79f, 0.36f, 0.085f, 18f, Color.WHITE, 0.08f),
+        Ha("HA!", 0.31f, 0.57f, 0.12f, -12f, Color.rgb(255, 145, 65), 0.16f),
+        Ha("ha", 0.76f, 0.72f, 0.09f, 25f, Color.rgb(123, 205, 255), 0.24f),
+        Ha("HA", 0.16f, 0.79f, 0.075f, -28f, Color.rgb(255, 166, 205), 0.32f),
+        Ha("ha!", 0.62f, 0.19f, 0.10f, 12f, Color.rgb(190, 160, 255), 0.12f),
+        Ha("HA", 0.88f, 0.55f, 0.08f, -8f, Color.rgb(160, 235, 140), 0.28f)
+    )
+
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create("sans-serif", Typeface.BOLD)
+        setShadowLayer(5f, 0f, 2f, Color.argb(110, 0, 0, 0))
+    }
+    private var progress = 0f
+    private var animator: ValueAnimator? = null
+
+    fun start(onFinished: () -> Unit) {
+        animator?.cancel()
+        animator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 1450L
+            addUpdateListener {
+                progress = it.animatedValue as Float
+                invalidate()
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    if (animator === animation) {
+                        animator = null
+                        onFinished()
+                    }
+                }
+            })
+            start()
+        }
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val w = width.toFloat()
+        val h = height.toFloat()
+        items.forEach { item ->
+            val local = ((progress - item.delay) / (1f - item.delay)).coerceIn(0f, 1f)
+            if (local <= 0f) return@forEach
+            val eased = 1f - (1f - local) * (1f - local)
+            val alpha = (255f * (local / 0.12f).coerceIn(0f, 1f) *
+                ((1f - local) / 0.22f).coerceIn(0f, 1f)).toInt()
+            if (alpha <= 0) return@forEach
+            val centerX = w * 0.5f
+            val centerY = h * 0.5f
+            val x = centerX + (w * item.x - centerX) * eased
+            val y = centerY + (h * item.y - centerY) * eased
+            val scale = 0.55f + 0.55f * eased
+            paint.color = item.color
+            paint.alpha = alpha
+            paint.textSize = h * item.size * scale
+            canvas.save()
+            canvas.rotate(item.rotation * eased, x, y)
+            canvas.drawText(item.text, x, y, paint)
+            canvas.restore()
+        }
+        paint.alpha = 255
+    }
+
+    override fun onDetachedFromWindow() {
+        animator?.cancel()
+        animator = null
+        super.onDetachedFromWindow()
+    }
+}
 
 /** Thread detail and compose screen, styled to match the MsgGuard inbox. */
 class ConversationActivity : Activity() {
@@ -1132,12 +1216,7 @@ private inner class MessageAdapter :
 
         overlayLayer.removeAllViews()
         val stage = FrameLayout(this)
-        val background = LottieAnimationView(this).apply {
-            setAnimation(R.raw.laughing_ha_burst)
-            repeatCount = 0
-            renderMode = RenderMode.HARDWARE
-            scaleType = ImageView.ScaleType.FIT_CENTER
-        }
+        val background = LaughingHaBurstView(this)
         val hero = TextView(this).apply {
             text = "😂"
             textSize = 104f
@@ -1166,13 +1245,7 @@ private inner class MessageAdapter :
         overlayLayer.alpha = 1f
         badge.visibility = View.INVISIBLE
         var finished = false
-        background.addAnimatorListener(object : Animator.AnimatorListener {
-            override fun onAnimationStart(animation: Animator) = Unit
-            override fun onAnimationRepeat(animation: Animator) = Unit
-            override fun onAnimationCancel(animation: Animator) = finish()
-            override fun onAnimationEnd(animation: Animator) = finish()
-
-            private fun finish() {
+        fun finish() {
                 if (finished) return
                 finished = true
                 val badgeLocation = IntArray(2)
@@ -1206,8 +1279,7 @@ private inner class MessageAdapter :
                     }
                     .start()
             }
-        })
-        background.playAnimation()
+        background.start { finish() }
     }
 
     /**
