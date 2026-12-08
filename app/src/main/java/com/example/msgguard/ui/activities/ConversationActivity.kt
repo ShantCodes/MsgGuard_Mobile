@@ -767,8 +767,13 @@ private inner class MessageAdapter :
                     playNextHeartAnimation()
                 }
             } else if (reaction == "😂") {
-                holder.reactionText?.text = reaction
-                holder.reactionText?.visibility = View.VISIBLE
+                val animation = holder.reactionAnimation ?: return
+                animation.setAnimation(R.raw.laughing_emoji_reaction)
+                animation.tag = R.raw.laughing_emoji_reaction
+                animation.repeatCount = LottieDrawable.INFINITE
+                holder.reactionText?.visibility = View.GONE
+                animation.visibility = View.VISIBLE
+                if (!animation.isAnimating) animation.playAnimation()
                 laughSequenceRunning = true
                 playLaughSequence(badge, surface) {
                     laughSequenceRunning = false
@@ -919,8 +924,12 @@ private inner class MessageAdapter :
             )
             reactionAnimation.scaleX = if (isHeartReaction) 1.25f else 1f
             reactionAnimation.scaleY = if (isHeartReaction) 1.25f else 1f
-            if (reaction == "👍" || reaction == "❤️") {
-                val animationResource = if (reaction == "❤️") R.raw.reaction_heart else R.raw.reaction_thumbs_up
+            if (reaction == "👍" || reaction == "❤️" || reaction == "😂") {
+                val animationResource = when (reaction) {
+                    "❤️" -> R.raw.reaction_heart
+                    "😂" -> R.raw.laughing_emoji_reaction
+                    else -> R.raw.reaction_thumbs_up
+                }
                 if (reactionAnimation.tag != animationResource) {
                     reactionAnimation.setAnimation(animationResource)
                     reactionAnimation.tag = animationResource
@@ -933,8 +942,11 @@ private inner class MessageAdapter :
                     reactionAnimation.playAnimation()
                 }
                 if (hasNewReaction) {
-                    if (reaction == "❤️") queueHeartAnimation(message.id)
-                    else queueThumbsUpAnimation(message.id)
+                    when (reaction) {
+                        "❤️" -> queueHeartAnimation(message.id)
+                        "😂" -> queueLaughAnimation(message.id)
+                        else -> queueThumbsUpAnimation(message.id)
+                    }
                 }
             } else {
                 reactionAnimation.cancelAnimation()
@@ -1016,19 +1028,23 @@ private inner class MessageAdapter :
             if (position == RecyclerView.NO_POSITION || messages.isEmpty() || position !in messages.indices) return
             val message = messages[position]
             val reaction = SmsReactionStore.reactionFor(this@ConversationActivity, message.id)
-            if (reaction == "😂") {
-                queueLaughAnimation(message.id)
-                return
-            }
-            if (reaction != "👍" && reaction != "❤️") return
+            if (reaction != "👍" && reaction != "❤️" && reaction != "😂") return
             val animation = holder.reactionAnimation ?: return
-            val resource = if (reaction == "❤️") R.raw.reaction_heart else R.raw.reaction_thumbs_up
+            val resource = when (reaction) {
+                "❤️" -> R.raw.reaction_heart
+                "😂" -> R.raw.laughing_emoji_reaction
+                else -> R.raw.reaction_thumbs_up
+            }
             if (animation.tag != resource) {
                 animation.setAnimation(resource)
                 animation.tag = resource
             }
             if (animation.isShown && !animation.isAnimating) animation.playAnimation()
-            if (reaction == "❤️") queueHeartAnimation(message.id) else queueThumbsUpAnimation(message.id)
+            when (reaction) {
+                "❤️" -> queueHeartAnimation(message.id)
+                "😂" -> queueLaughAnimation(message.id)
+                else -> queueThumbsUpAnimation(message.id)
+            }
         }
 
         override fun onViewDetachedFromWindow(holder: MessageViewHolder) {
