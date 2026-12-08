@@ -1919,7 +1919,7 @@ private inner class MessageAdapter :
             setTypeface(Typeface.DEFAULT, Typeface.BOLD)
             setTextColor(if (outgoing) Color.WHITE else colors.text)
             maxLines = 2
-            maxWidth = maxWidth
+            setMaxWidth(maxWidth)
         })
         if (preview.description.isNotBlank()) {
             container.addView(TextView(this).apply {
@@ -1927,7 +1927,7 @@ private inner class MessageAdapter :
                 textSize = 12f
                 setTextColor(if (outgoing) Color.argb(220, 255, 255, 255) else colors.muted)
                 maxLines = 3
-                maxWidth = maxWidth
+                setMaxWidth(maxWidth)
                 setPadding(0, dp(3), 0, 0)
             })
         }
@@ -1937,7 +1937,7 @@ private inner class MessageAdapter :
             setTextColor(if (outgoing) Color.argb(190, 255, 255, 255) else colors.brand)
             setPadding(0, dp(5), 0, 0)
             maxLines = 1
-            maxWidth = maxWidth
+            setMaxWidth(maxWidth)
         })
         container.setOnClickListener {
             runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
