@@ -54,6 +54,40 @@ class SystemSmsStore(private val context: Context) {
         return grouped.values.map { it.toThread() }.sortedByDescending { it.date }
     }
 
+    /** Loads every incoming SMS row for the explicit device-wide AI classification task. */
+    fun loadAllIncomingMessages(limit: Int = 100_000): List<SmsRecord> {
+        val messages = mutableListOf<SmsRecord>()
+        resolver.query(
+            Telephony.Sms.CONTENT_URI,
+            PROJECTION,
+            queryArgs(
+                "${Telephony.Sms.TYPE} = ?",
+                arrayOf(Telephony.Sms.MESSAGE_TYPE_INBOX.toString()),
+                "${Telephony.Sms.DATE} ASC",
+                limit
+            ),
+            null
+        )?.use { cursor ->
+            while (cursor.moveToNext()) messages += cursor.toRecord()
+        }
+        return messages
+    }
+
+    /** Deletes a batch of SMS rows by provider ID. Call only while MsgGuard owns the SMS role. */
+    fun deleteMessages(ids: List<Long>): Int {
+        if (ids.isEmpty()) return 0
+        var deleted = 0
+        ids.chunked(400).forEach { batch ->
+            val placeholders = batch.joinToString(",") { "?" }
+            deleted += resolver.delete(
+                Telephony.Sms.CONTENT_URI,
+                "${Telephony.Sms._ID} IN ($placeholders)",
+                batch.map(Long::toString).toTypedArray()
+            )
+        }
+        return deleted
+    }
+
     /** Searches recent SMS bodies and addresses for the inbox-wide search UI. */
     fun searchMessages(query: String, limit: Int = 100): List<SmsRecord> {
         val term = query.trim()
