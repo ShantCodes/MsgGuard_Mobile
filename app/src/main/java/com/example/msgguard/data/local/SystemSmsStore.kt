@@ -55,7 +55,7 @@ class SystemSmsStore(private val context: Context) {
     }
 
     /** Loads every incoming SMS row for the explicit device-wide AI classification task. */
-    fun loadAllIncomingMessages(limit: Int = 100_000): List<SmsRecord> {
+    fun loadAllIncomingMessages(limit: Int = Int.MAX_VALUE): List<SmsRecord> {
         val messages = mutableListOf<SmsRecord>()
         resolver.query(
             Telephony.Sms.CONTENT_URI,
