@@ -20,6 +20,9 @@ class DeleteAdvertisementMessagesWorker(
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
+        if (android.provider.Telephony.Sms.getDefaultSmsPackage(applicationContext) != applicationContext.packageName) {
+            return Result.failure()
+        }
         val ids = runCatching { MessageClassificationStore(applicationContext).advertisementIds() }
             .getOrElse { return Result.failure() }
         val store = SystemSmsStore(applicationContext)
@@ -31,8 +34,7 @@ class DeleteAdvertisementMessagesWorker(
         ids.chunked(DELETE_BATCH_SIZE).forEach { batch ->
             if (isStopped) return Result.success()
             deleted += store.deleteMessages(batch)
-            val processed = minOf(deleted, total)
-            val percent = if (total == 0) 100 else (batch.size.coerceAtLeast(1) * 100 / total).coerceAtMost(100)
+            val percent = if (total == 0) 100 else (deleted * 100 / total).coerceAtMost(100)
             setProgress(workDataOf(KEY_DELETED to deleted, KEY_TOTAL to total, KEY_PERCENT to percent))
             setForeground(foregroundInfo(deleted, total))
         }
