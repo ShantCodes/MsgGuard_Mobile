@@ -38,7 +38,7 @@ class MessageClassificationStore(context: Context) :
 
     @Synchronized
     fun latestBySender(): List<Pair<String, Boolean>> {
-        val results = mutableListOf<Pair<String, Boolean>>()
+        val latest = linkedMapOf<String, Boolean>()
         readableDatabase.query(
             TABLE_NAME,
             arrayOf("sender", "is_ad"),
@@ -49,10 +49,10 @@ class MessageClassificationStore(context: Context) :
             "classified_at DESC"
         ).use { cursor ->
             while (cursor.moveToNext()) {
-                results += cursor.getString(0) to (cursor.getInt(1) == 1)
+                latest.putIfAbsent(cursor.getString(0), cursor.getInt(1) == 1)
             }
         }
-        return results
+        return latest.map { it.key to it.value }
     }
 
     @Synchronized
