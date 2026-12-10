@@ -351,14 +351,15 @@ class MainActivityActivity : Activity() {
     private fun loadInboxIfNeeded() {
         if (inboxLoadInFlight || !hasMoreInbox) return
         inboxLoadInFlight = true
+        val activeFilter = selectedFilter
+        val requestedPage = currentPage
         uiScope.launch(Dispatchers.IO) {
-            val activeFilter = selectedFilter
             val classifiedMessages = SmsHistoryStore(this@MainActivityActivity).load()
             val starredOnly = activeFilter == MessageFilter.STARRED
             val requestedPageSize = if (starredOnly) Int.MAX_VALUE else pageSize
             val newItems = loadInboxMessages(
                 classifiedMessages,
-                currentPage,
+                requestedPage,
                 requestedPageSize,
                 starredOnly = starredOnly
             )
