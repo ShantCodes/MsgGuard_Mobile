@@ -43,6 +43,19 @@ class MessageClassificationStore(context: Context) :
     }
 
     @Synchronized
+    fun isClassified(smsId: Long): Boolean =
+        readableDatabase.query(
+            TABLE_NAME,
+            arrayOf("sms_id"),
+            "sms_id = ?",
+            arrayOf(smsId.toString()),
+            null,
+            null,
+            null,
+            "1"
+        ).use { it.moveToFirst() }
+
+    @Synchronized
     fun latestBySender(): List<Pair<String, Boolean>> {
         val latest = linkedMapOf<String, Boolean>()
         readableDatabase.query(
