@@ -66,6 +66,11 @@
         </activity>
 
         <activity
+            android:name=".ui.activities.SettingsActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.activities.MainActivityActivity" />
+
+        <activity
             android:name=".ui.activities.ConversationActivity"
             android:exported="false"
             android:launchMode="singleTop"

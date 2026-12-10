@@ -126,6 +126,34 @@ class SystemSmsStore(private val context: Context) {
         return messages
     }
 
+    /**
+     * Loads recent messages for several contact numbers in one bounded provider query.
+     * This avoids issuing one SMS-provider query per matching contact during inbox search.
+     */
+    fun loadRecentMessagesForAddresses(
+        addresses: Collection<String>,
+        perAddressLimit: Int = 5,
+        scanLimit: Int = MAX_THREAD_SCAN
+    ): List<SmsRecord> {
+        val targets = addresses.map(String::trim).filter(String::isNotBlank).distinct()
+        if (targets.isEmpty() || perAddressLimit <= 0 || scanLimit <= 0) return emptyList()
+
+        val counts = IntArray(targets.size)
+        val results = mutableListOf<SmsRecord>()
+        queryRecentSms(scanLimit.coerceAtMost(MAX_THREAD_SCAN))?.use { cursor ->
+            while (cursor.moveToNext()) {
+                val record = cursor.toRecord()
+                val targetIndex = targets.indexOfFirst { SmsAddresses.same(context, it, record.address) }
+                if (targetIndex >= 0 && counts[targetIndex] < perAddressLimit) {
+                    results += record
+                    counts[targetIndex]++
+                }
+                if (counts.all { it >= perAddressLimit }) break
+            }
+        }
+        return results
+    }
+
     fun loadConversation(address: String): List<SmsRecord> {
         if (address.isBlank()) return emptyList()
         val messages = mutableListOf<SmsRecord>()

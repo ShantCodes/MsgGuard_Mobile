@@ -606,7 +606,10 @@ class MainActivityActivity : Activity() {
             val directory = ContactDirectory(this@MainActivityActivity)
 
             // Search the full recent thread source, not only pages already loaded in the inbox.
-            val allConversations = loadInboxMessages(classified, 0, Int.MAX_VALUE)
+            // Search needs sender addresses for filtering, not 800 individual contact lookups.
+            val allConversations = loadInboxMessages(
+                classified, 0, Int.MAX_VALUE, resolveContactNames = false
+            )
             fun matchesFilter(item: InboxItem): Boolean = when (activeFilter) {
                 MessageFilter.ALL -> true
                 MessageFilter.KEEP -> item.isAdvertisement == false
@@ -653,11 +656,11 @@ class MainActivityActivity : Activity() {
             }
 
             // When the query is a contact's name, show recent messages from that contact too.
-            matchingContacts.forEach { contact ->
-                runCatching { store.loadConversation(contact.number) }.getOrDefault(emptyList())
-                    .takeLast(5)
-                    .forEach { messageHits.putIfAbsent(it.id, it) }
-            }
+            // Fetch recent messages for all matching contacts with one bounded provider query,
+            // rather than opening a separate SMS-provider cursor for every contact.
+            runCatching {
+                store.loadRecentMessagesForAddresses(matchingContacts.map { it.number }, perAddressLimit = 5)
+            }.getOrDefault(emptyList()).forEach { messageHits.putIfAbsent(it.id, it) }
 
             val filteredMessageHits = messageHits.values
                 .filter { message ->
@@ -685,7 +688,9 @@ class MainActivityActivity : Activity() {
                     }
                 InboxItem(
                     address = message.address,
-                    title = conversation?.title ?: directory.nameFor(message.address),
+                    title = matchingContacts.firstOrNull {
+                        SmsAddresses.same(this@MainActivityActivity, it.number, message.address)
+                    }?.name ?: conversation?.title ?: message.address,
                     preview = message.body,
                     receivedAt = message.date,
                     isAdvertisement = conversation?.isAdvertisement
@@ -1220,7 +1225,8 @@ class MainActivityActivity : Activity() {
         classified: List<StoredSms>,
         page: Int,
         pageSize: Int,
-        starredOnly: Boolean = false
+        starredOnly: Boolean = false,
+        resolveContactNames: Boolean = true
     ): List<InboxItem> {
         val directory = ContactDirectory(this)
         val manualLabels = SmsHistoryStore(this).manualClassifications()
@@ -1243,7 +1249,7 @@ class MainActivityActivity : Activity() {
                     val reaction = SmsReactionStore.reactionEmoji(thread.lastMessage.body)
                     InboxItem(
                         address = thread.address,
-                        title = directory.nameFor(thread.address),
+                        title = if (resolveContactNames) directory.nameFor(thread.address) else thread.address,
                         preview = reaction?.let { "Reacted with $it" } ?: thread.preview,
                         receivedAt = thread.date,
                         isAdvertisement = manualLabels[thread.address.trim().lowercase()]
