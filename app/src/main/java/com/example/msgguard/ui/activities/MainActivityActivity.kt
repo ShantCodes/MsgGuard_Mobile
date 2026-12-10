@@ -1138,34 +1138,7 @@ class MainActivityActivity : Activity() {
     }
 
     private fun showSettings() {
-        val settings = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(8), dp(24), dp(8)) }
-        settings.addView(LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            orientation = LinearLayout.HORIZONTAL
-            addView(LinearLayout(this@MainActivityActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(label("Dark theme", 17f, palette.text, Typeface.BOLD))
-                addView(label("Use a darker, easier-on-the-eyes inbox", 13f, palette.textSecondary).apply { setPadding(0, dp(3), 0, 0) })
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            addView(MaterialSwitch(this@MainActivityActivity).apply {
-                isChecked = isDarkMode()
-                contentDescription = "Turn dark theme on or off"
-                setOnCheckedChangeListener { _, checked ->
-                    getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE).edit().putBoolean(DARK_MODE_KEY, checked).apply()
-                    renderInbox()
-                }
-            })
-        })
-        settings.addView(label(
-            if (isDefaultSmsApp()) "MsgGuard is your default SMS app" else "Make MsgGuard your default SMS app",
-            15f, palette.brand, Typeface.BOLD
-        ).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(2), dp(26), dp(2), dp(12))
-            setOnClickListener { requestDefaultSmsRole() }
-        })
-        settings.addView(label("MsgGuard analyzes messages on this device and keeps your history private.", 13f, palette.textSecondary).apply { setPadding(0, dp(24), 0, dp(4)) })
-        MaterialAlertDialogBuilder(this).setTitle("Settings").setView(settings).setPositiveButton("Done", null).show()
+        startActivity(Intent(this, SettingsActivity::class.java))
     }
 
     private fun configureSystemBars() {
@@ -1181,7 +1154,22 @@ class MainActivityActivity : Activity() {
         }
     }
 
-    private fun isDarkMode() = getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE).getBoolean(DARK_MODE_KEY, false)
+    private fun isDarkMode(): Boolean {
+        val preferences = getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+        val mode = preferences.getString(THEME_MODE_KEY, null) ?: run {
+            if (preferences.contains(DARK_MODE_KEY)) {
+                if (preferences.getBoolean(DARK_MODE_KEY, false)) "dark" else "light"
+            } else {
+                "system"
+            }
+        }
+        return when (mode) {
+            "dark" -> true
+            "light" -> false
+            else -> (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                android.content.res.Configuration.UI_MODE_NIGHT_YES
+        }
+    }
     private fun isDefaultSmsApp() = DefaultSmsRole.isDefault(this)
 
     private fun requestDefaultSmsRole() {
@@ -1404,6 +1392,7 @@ class MainActivityActivity : Activity() {
         const val REQUEST_DEFAULT_SMS_ROLE = 101
         const val PREFERENCES_NAME = "ui_preferences"
         const val DARK_MODE_KEY = "dark_mode"
+        const val THEME_MODE_KEY = "theme_mode"
         const val MAX_VISIBLE_THREADS = 30
         const val SEARCH_DEBOUNCE_MS = 250L
 
