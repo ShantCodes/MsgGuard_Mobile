@@ -51,6 +51,7 @@ import android.text.TextWatcher
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
+import com.example.msgguard.data.local.MessageClassificationStore
 import com.example.msgguard.data.local.ContactDirectory
 import com.example.msgguard.data.local.SmsHistoryStore
 import com.example.msgguard.data.local.StoredSms
@@ -1198,6 +1199,7 @@ class MainActivityActivity : Activity() {
     ): List<InboxItem> {
         val directory = ContactDirectory(this)
         val manualLabels = SmsHistoryStore(this).manualClassifications()
+        val aiLabels = MessageClassificationStore(this).latestBySender()
         return runCatching {
             SystemSmsStore(this).loadThreads()
                 .sortedByDescending { it.date }
@@ -1219,7 +1221,11 @@ class MainActivityActivity : Activity() {
                         title = directory.nameFor(thread.address),
                         preview = reaction?.let { "Reacted with $it" } ?: thread.preview,
                         receivedAt = thread.date,
-                        isAdvertisement = manualLabels[thread.address.trim().lowercase()] ?: result?.isAdvertisement,
+                        isAdvertisement = manualLabels[thread.address.trim().lowercase()]
+                            ?: result?.isAdvertisement
+                            ?: aiLabels.firstOrNull { (sender, _) ->
+                                SmsAddresses.same(this, sender, thread.address)
+                            }?.second,
                         unread = thread.unreadCount
                     )
                 }
