@@ -54,6 +54,54 @@ class SystemSmsStore(private val context: Context) {
         return grouped.values.map { it.toThread() }.sortedByDescending { it.date }
     }
 
+    /** Loads every incoming SMS row for the explicit device-wide AI classification task. */
+    fun loadAllIncomingMessages(limit: Int = Int.MAX_VALUE): List<SmsRecord> {
+        val messages = mutableListOf<SmsRecord>()
+        resolver.query(
+            Telephony.Sms.CONTENT_URI,
+            PROJECTION,
+            queryArgs(
+                "${Telephony.Sms.TYPE} = ?",
+                arrayOf(Telephony.Sms.MESSAGE_TYPE_INBOX.toString()),
+                "${Telephony.Sms.DATE} ASC",
+                limit
+            ),
+            null
+        )?.use { cursor ->
+            while (cursor.moveToNext()) messages += cursor.toRecord()
+        }
+        return messages
+    }
+
+    /** Deletes a batch of SMS rows by provider ID. Call only while MsgGuard owns the SMS role. */
+    fun deleteMessages(ids: List<Long>): Int {
+        if (ids.isEmpty()) return 0
+        var deleted = 0
+        ids.chunked(400).forEach { batch ->
+            val placeholders = batch.joinToString(",") { "?" }
+            deleted += resolver.delete(
+                Telephony.Sms.CONTENT_URI,
+                "${Telephony.Sms._ID} IN ($placeholders)",
+                batch.map(Long::toString).toTypedArray()
+            )
+        }
+        return deleted
+    }
+
+    /** Finds the newly delivered provider row corresponding to a received SMS body. */
+    fun findLatestMessage(address: String, body: String): SmsRecord? {
+        resolver.query(
+            Telephony.Sms.CONTENT_URI,
+            PROJECTION,
+            "${Telephony.Sms.ADDRESS} = ? AND ${Telephony.Sms.BODY} = ?",
+            arrayOf(address, body),
+            "${Telephony.Sms.DATE} DESC"
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) return cursor.toRecord()
+        }
+        return null
+    }
+
     /** Searches recent SMS bodies and addresses for the inbox-wide search UI. */
     fun searchMessages(query: String, limit: Int = 100): List<SmsRecord> {
         val term = query.trim()

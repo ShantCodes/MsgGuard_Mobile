@@ -51,6 +51,7 @@ import android.text.TextWatcher
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
+import com.example.msgguard.data.local.MessageClassificationStore
 import com.example.msgguard.data.local.ContactDirectory
 import com.example.msgguard.data.local.SmsHistoryStore
 import com.example.msgguard.data.local.StoredSms
@@ -265,7 +266,6 @@ class MainActivityActivity : Activity() {
         }
         content.addView(createTopBar())
         content.addView(createTitleRow(), marginParams(top = 28))
-        if (selectionMode) content.addView(createSelectionToolbar(), marginParams(top = 14))
         searchInput = createSearchInput()
         searchInput.setText(searchQuery)
         content.addView(searchInput, marginParams(top = 18))
@@ -301,7 +301,21 @@ class MainActivityActivity : Activity() {
         screen.addView(scrollView, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
-        ))
+        ).apply {
+            // Reserve room for the fixed bulk-action bar while selecting chats.
+            if (selectionMode) bottomMargin = dp(88)
+        })
+        if (selectionMode) {
+            screen.addView(createSelectionToolbar(), FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM
+            ).apply {
+                leftMargin = dp(16)
+                rightMargin = dp(16)
+                bottomMargin = dp(16)
+            })
+        }
         overlayLayer = FrameLayout(this).apply { visibility = View.INVISIBLE }
         screen.addView(overlayLayer, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -564,49 +578,139 @@ class MainActivityActivity : Activity() {
 
     private fun performSearch(query: String, container: LinearLayout) {
         val generation = ++searchGeneration
+        val activeFilter = selectedFilter
         container.removeAllViews()
         container.addView(label("Searching…", 14f, palette.textSecondary), marginParams(top = 16))
-        val cachedConversations = cachedInbox ?: emptyList()
+
         uiScope.launch(Dispatchers.IO) {
             val store = SystemSmsStore(this@MainActivityActivity)
-            // Search already-loaded conversation summaries instead of rebuilding every
-            // thread and resolving every contact on each keystroke.
-            val conversations = cachedConversations.filter { item ->
-                item.title.contains(query, ignoreCase = true) ||
-                    item.address.contains(query, ignoreCase = true) ||
-                    item.preview.contains(query, ignoreCase = true)
-            }
-            val messageHits = runCatching { store.searchMessages(query, 60) }.getOrDefault(emptyList())
+            val history = SmsHistoryStore(this@MainActivityActivity)
+            val classified = history.load()
+            val manualLabels = history.manualClassifications()
             val directory = ContactDirectory(this@MainActivityActivity)
-            val manualLabels = SmsHistoryStore(this@MainActivityActivity).manualClassifications()
-            val resultsByAddress = linkedMapOf<String, InboxItem>()
-            conversations.forEach { resultsByAddress[it.address] = it }
-            messageHits.forEach { message ->
-                resultsByAddress[message.address] = InboxItem(
+
+            // Search the full recent thread source, not only pages already loaded in the inbox.
+            val allConversations = loadInboxMessages(classified, 0, Int.MAX_VALUE)
+            fun matchesFilter(item: InboxItem): Boolean = when (activeFilter) {
+                MessageFilter.ALL -> true
+                MessageFilter.KEEP -> item.isAdvertisement == false
+                MessageFilter.ADVERTISEMENTS -> item.isAdvertisement == true
+                MessageFilter.STARRED -> isStarred(item.address)
+            }
+
+            val conversationsByAddress = allConversations.associateBy { it.address.trim().lowercase() }
+            val matchingContacts = directory.search(query, 50)
+            val contactResults = linkedMapOf<String, InboxItem>()
+
+            // Contact-name and phone-number matches belong in the first section.
+            matchingContacts.forEach { contact ->
+                val key = contact.number.trim().lowercase()
+                val conversation = conversationsByAddress[key]
+                    ?: allConversations.firstOrNull { SmsAddresses.same(this@MainActivityActivity, it.address, contact.number) }
+
+                if (activeFilter == MessageFilter.ALL || (conversation != null && matchesFilter(conversation))) {
+                    contactResults[key] = conversation?.copy(
+                        title = contact.name,
+                        preview = contact.number
+                    ) ?: InboxItem(
+                        address = contact.number,
+                        title = contact.name,
+                        preview = contact.number,
+                        receivedAt = 0L,
+                        isAdvertisement = null,
+                        unread = 0
+                    )
+                }
+            }
+
+            // Also include matching inbox conversations (including unsaved numbers).
+            allConversations.filter { item ->
+                (item.title.contains(query, ignoreCase = true) ||
+                    item.address.contains(query, ignoreCase = true)) && matchesFilter(item)
+            }.forEach { item ->
+                contactResults.putIfAbsent(item.address.trim().lowercase(), item.copy(preview = item.address))
+            }
+
+            val messageHits = linkedMapOf<Long, com.example.msgguard.data.local.SmsRecord>()
+            runCatching { store.searchMessages(query, 100) }.getOrDefault(emptyList()).forEach {
+                messageHits[it.id] = it
+            }
+
+            // When the query is a contact's name, show recent messages from that contact too.
+            matchingContacts.forEach { contact ->
+                runCatching { store.loadConversation(contact.number) }.getOrDefault(emptyList())
+                    .takeLast(5)
+                    .forEach { messageHits.putIfAbsent(it.id, it) }
+            }
+
+            val filteredMessageHits = messageHits.values
+                .filter { message ->
+                    val conversation = conversationsByAddress[message.address.trim().lowercase()]
+                        ?: allConversations.firstOrNull {
+                            SmsAddresses.same(this@MainActivityActivity, it.address, message.address)
+                        }
+                    when (activeFilter) {
+                        MessageFilter.ALL -> true
+                        MessageFilter.KEEP -> (conversation?.isAdvertisement
+                            ?: manualLabels[message.address.trim().lowercase()]) == false
+                        MessageFilter.ADVERTISEMENTS -> (conversation?.isAdvertisement
+                            ?: manualLabels[message.address.trim().lowercase()]) == true
+                        MessageFilter.STARRED -> isStarred(message.address)
+                    }
+                }
+                .sortedByDescending { it.date }
+                .take(100)
+
+            val contactRows = contactResults.values.sortedByDescending { it.receivedAt }
+            val messageRows = filteredMessageHits.map { message ->
+                val conversation = conversationsByAddress[message.address.trim().lowercase()]
+                    ?: allConversations.firstOrNull {
+                        SmsAddresses.same(this@MainActivityActivity, it.address, message.address)
+                    }
+                InboxItem(
                     address = message.address,
-                    title = directory.nameFor(message.address),
+                    title = conversation?.title ?: directory.nameFor(message.address),
                     preview = message.body,
                     receivedAt = message.date,
-                    isAdvertisement = manualLabels[message.address.trim().lowercase()],
+                    isAdvertisement = conversation?.isAdvertisement
+                        ?: manualLabels[message.address.trim().lowercase()],
                     unread = 0
                 )
             }
+
             withContext(Dispatchers.Main) {
-                if (isFinishing || isDestroyed || generation != searchGeneration || searchQuery != query) return@withContext
+                if (isFinishing || isDestroyed || generation != searchGeneration ||
+                    searchQuery != query || selectedFilter != activeFilter
+                ) return@withContext
+
                 container.removeAllViews()
-                val results = resultsByAddress.values.sortedByDescending { it.receivedAt }
-                container.addView(
-                    label(
-                        if (results.isEmpty()) "No conversations or messages found" else "${results.size} results",
-                        13f, palette.textSecondary, Typeface.BOLD
-                    ),
-                    marginParams(top = 22, bottom = 4)
-                )
-                if (results.isEmpty()) {
+                val total = contactRows.size + messageRows.size
+                if (total == 0) {
+                    container.addView(
+                        label("No contacts, numbers, or messages found", 13f, palette.textSecondary, Typeface.BOLD),
+                        marginParams(top = 22, bottom = 4)
+                    )
                     container.addView(createEmptyState(false), marginParams(top = 10))
-                } else {
-                    results.take(100).forEachIndexed { index, item ->
-                        container.addView(createMessageCard(item), marginParams(top = if (index == 0) 8 else 12))
+                    return@withContext
+                }
+
+                if (contactRows.isNotEmpty()) {
+                    container.addView(
+                        label("CONTACTS & NUMBERS · ${contactRows.size}", 12f, palette.textSecondary, Typeface.BOLD),
+                        marginParams(top = 22, bottom = 4)
+                    )
+                    contactRows.take(50).forEachIndexed { index, item ->
+                        container.addView(createMessageCard(item), marginParams(top = if (index == 0) 8 else 10))
+                    }
+                }
+
+                if (messageRows.isNotEmpty()) {
+                    container.addView(
+                        label("MESSAGES · ${messageRows.size}", 12f, palette.textSecondary, Typeface.BOLD),
+                        marginParams(top = 24, bottom = 4)
+                    )
+                    messageRows.forEachIndexed { index, item ->
+                        container.addView(createMessageCard(item), marginParams(top = if (index == 0) 8 else 10))
                     }
                 }
             }
@@ -953,7 +1057,9 @@ class MainActivityActivity : Activity() {
                 if (!removed) {
                     Toast.makeText(this, "MsgGuard needs to be the default SMS app to delete messages.", Toast.LENGTH_LONG).show()
                 } else {
-                    renderInbox()
+                    // Invalidate the cached inbox before rendering so the deleted
+                    // conversation doesn't remain visible from the previous page.
+                    refreshInbox()
                 }
             }
             .show()
@@ -1033,34 +1139,7 @@ class MainActivityActivity : Activity() {
     }
 
     private fun showSettings() {
-        val settings = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(8), dp(24), dp(8)) }
-        settings.addView(LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            orientation = LinearLayout.HORIZONTAL
-            addView(LinearLayout(this@MainActivityActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(label("Dark theme", 17f, palette.text, Typeface.BOLD))
-                addView(label("Use a darker, easier-on-the-eyes inbox", 13f, palette.textSecondary).apply { setPadding(0, dp(3), 0, 0) })
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            addView(MaterialSwitch(this@MainActivityActivity).apply {
-                isChecked = isDarkMode()
-                contentDescription = "Turn dark theme on or off"
-                setOnCheckedChangeListener { _, checked ->
-                    getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE).edit().putBoolean(DARK_MODE_KEY, checked).apply()
-                    renderInbox()
-                }
-            })
-        })
-        settings.addView(label(
-            if (isDefaultSmsApp()) "MsgGuard is your default SMS app" else "Make MsgGuard your default SMS app",
-            15f, palette.brand, Typeface.BOLD
-        ).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(2), dp(26), dp(2), dp(12))
-            setOnClickListener { requestDefaultSmsRole() }
-        })
-        settings.addView(label("MsgGuard analyzes messages on this device and keeps your history private.", 13f, palette.textSecondary).apply { setPadding(0, dp(24), 0, dp(4)) })
-        MaterialAlertDialogBuilder(this).setTitle("Settings").setView(settings).setPositiveButton("Done", null).show()
+        startActivity(Intent(this, SettingsActivity::class.java))
     }
 
     private fun configureSystemBars() {
@@ -1076,7 +1155,22 @@ class MainActivityActivity : Activity() {
         }
     }
 
-    private fun isDarkMode() = getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE).getBoolean(DARK_MODE_KEY, false)
+    private fun isDarkMode(): Boolean {
+        val preferences = getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+        val mode = preferences.getString(THEME_MODE_KEY, null) ?: run {
+            if (preferences.contains(DARK_MODE_KEY)) {
+                if (preferences.getBoolean(DARK_MODE_KEY, false)) "dark" else "light"
+            } else {
+                "system"
+            }
+        }
+        return when (mode) {
+            "dark" -> true
+            "light" -> false
+            else -> (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                android.content.res.Configuration.UI_MODE_NIGHT_YES
+        }
+    }
     private fun isDefaultSmsApp() = DefaultSmsRole.isDefault(this)
 
     private fun requestDefaultSmsRole() {
@@ -1105,6 +1199,7 @@ class MainActivityActivity : Activity() {
     ): List<InboxItem> {
         val directory = ContactDirectory(this)
         val manualLabels = SmsHistoryStore(this).manualClassifications()
+        val aiLabels = runCatching { MessageClassificationStore(this).latestBySender() }.getOrDefault(emptyList())
         return runCatching {
             SystemSmsStore(this).loadThreads()
                 .sortedByDescending { it.date }
@@ -1126,7 +1221,11 @@ class MainActivityActivity : Activity() {
                         title = directory.nameFor(thread.address),
                         preview = reaction?.let { "Reacted with $it" } ?: thread.preview,
                         receivedAt = thread.date,
-                        isAdvertisement = manualLabels[thread.address.trim().lowercase()] ?: result?.isAdvertisement,
+                        isAdvertisement = manualLabels[thread.address.trim().lowercase()]
+                            ?: aiLabels.firstOrNull { (sender, _) ->
+                                SmsAddresses.same(this, sender, thread.address)
+                            }?.second
+                            ?: result?.isAdvertisement,
                         unread = thread.unreadCount
                     )
                 }
@@ -1299,6 +1398,7 @@ class MainActivityActivity : Activity() {
         const val REQUEST_DEFAULT_SMS_ROLE = 101
         const val PREFERENCES_NAME = "ui_preferences"
         const val DARK_MODE_KEY = "dark_mode"
+        const val THEME_MODE_KEY = "theme_mode"
         const val MAX_VISIBLE_THREADS = 30
         const val SEARCH_DEBOUNCE_MS = 250L
 

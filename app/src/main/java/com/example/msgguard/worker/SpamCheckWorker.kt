@@ -3,7 +3,9 @@ package com.example.msgguard.worker
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.example.msgguard.data.local.MessageClassificationStore
 import com.example.msgguard.data.local.SmsHistoryStore
+import com.example.msgguard.data.local.SystemSmsStore
 import com.example.msgguard.data.local.StoredSms
 import com.example.msgguard.data.repository.SmsRepositoryImpl
 import com.example.msgguard.domain.usecase.IdentifySpamUseCase
@@ -29,6 +31,13 @@ class SpamCheckWorker(
         )
         result.onSuccess { spamResult ->
             history.save(sender, content, spamResult.isSpam)
+            runCatching {
+                SystemSmsStore(applicationContext).findLatestMessage(sender, content)?.let { message ->
+                    MessageClassificationStore(applicationContext).save(
+                        message.id, sender, content, spamResult.isSpam, message.date
+                    )
+                }
+            }
             if (notifyUser && !spamResult.isSpam) SmsNotifier(applicationContext).notify(sender, content)
         }.onFailure { error ->
             history.save(sender, content, null, error.message ?: error.javaClass.simpleName)
