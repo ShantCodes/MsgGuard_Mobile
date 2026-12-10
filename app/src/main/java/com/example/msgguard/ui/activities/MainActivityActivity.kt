@@ -596,17 +596,77 @@ class MainActivityActivity : Activity() {
         val generation = ++searchGeneration
         val activeFilter = selectedFilter
         container.removeAllViews()
-        container.addView(label("Searching…", 14f, palette.textSecondary), marginParams(top = 16))
+        container.addView(label("Searching contacts…", 14f, palette.textSecondary), marginParams(top = 16))
 
+        // Phase one is deliberately limited to the contacts provider and local labels.
+        // Render these matches before starting the slower SMS-provider searches.
         uiScope.launch(Dispatchers.IO) {
-            val store = SystemSmsStore(this@MainActivityActivity)
             val history = SmsHistoryStore(this@MainActivityActivity)
-            val classified = history.load()
             val manualLabels = history.manualClassifications()
+            val classified = history.load()
             val directory = ContactDirectory(this@MainActivityActivity)
+            val matchingContacts = directory.search(query, 50)
+            val aiLabels = runCatching {
+                MessageClassificationStore(this@MainActivityActivity).latestBySender()
+            }.getOrDefault(emptyList())
 
-            // Search the full recent thread source, not only pages already loaded in the inbox.
-            // Search needs sender addresses for filtering, not 800 individual contact lookups.
+            fun classificationFor(address: String): Boolean? {
+                val key = address.trim().lowercase()
+                manualLabels[key]?.let { return it }
+                aiLabels.firstOrNull { (sender, _) ->
+                    SmsAddresses.same(this@MainActivityActivity, sender, address)
+                }?.second?.let { return it }
+                return classified.firstOrNull { message ->
+                    message.isAdvertisement != null &&
+                        SmsAddresses.same(this@MainActivityActivity, message.sender, address)
+                }?.isAdvertisement
+            }
+
+            val contactRows = matchingContacts.mapNotNull { contact ->
+                val classification = classificationFor(contact.number)
+                val visible = when (activeFilter) {
+                    MessageFilter.ALL -> true
+                    MessageFilter.KEEP -> classification == false
+                    MessageFilter.ADVERTISEMENTS -> classification == true
+                    MessageFilter.STARRED -> isStarred(contact.number)
+                }
+                if (!visible) return@mapNotNull null
+                val latest = classified.firstOrNull {
+                    SmsAddresses.same(this@MainActivityActivity, it.sender, contact.number)
+                }
+                InboxItem(
+                    address = contact.number,
+                    title = contact.name,
+                    preview = contact.number,
+                    receivedAt = latest?.receivedAt ?: 0L,
+                    isAdvertisement = classification,
+                    unread = 0
+                )
+            }.sortedByDescending { it.receivedAt }
+
+            withContext(Dispatchers.Main) {
+                if (isFinishing || isDestroyed || generation != searchGeneration ||
+                    searchQuery != query || selectedFilter != activeFilter
+                ) return@withContext
+
+                container.removeAllViews()
+                if (contactRows.isNotEmpty()) {
+                    container.addView(
+                        label("CONTACTS & NUMBERS · ${contactRows.size}", 12f, palette.textSecondary, Typeface.BOLD),
+                        marginParams(top = 22, bottom = 4)
+                    )
+                    contactRows.forEachIndexed { index, item ->
+                        container.addView(createMessageCard(item), marginParams(top = if (index == 0) 8 else 10))
+                    }
+                }
+                container.addView(
+                    label("SEARCHING MESSAGES…", 12f, palette.textSecondary, Typeface.BOLD),
+                    marginParams(top = 24, bottom = 4)
+                )
+            }
+
+            // Phase two performs the heavier inbox/thread and SMS-body queries independently.
+            val store = SystemSmsStore(this@MainActivityActivity)
             val allConversations = loadInboxMessages(
                 classified, 0, Int.MAX_VALUE, resolveContactNames = false
             )
@@ -618,34 +678,11 @@ class MainActivityActivity : Activity() {
             }
 
             val conversationsByAddress = allConversations.associateBy { it.address.trim().lowercase() }
-            val matchingContacts = directory.search(query, 50)
             val contactResults = linkedMapOf<String, InboxItem>()
-
-            // Contact-name and phone-number matches belong in the first section.
-            matchingContacts.forEach { contact ->
-                val key = contact.number.trim().lowercase()
-                val conversation = conversationsByAddress[key]
-                    ?: allConversations.firstOrNull { SmsAddresses.same(this@MainActivityActivity, it.address, contact.number) }
-
-                if (activeFilter == MessageFilter.ALL || (conversation != null && matchesFilter(conversation))) {
-                    contactResults[key] = conversation?.copy(
-                        title = contact.name,
-                        preview = contact.number
-                    ) ?: InboxItem(
-                        address = contact.number,
-                        title = contact.name,
-                        preview = contact.number,
-                        receivedAt = 0L,
-                        isAdvertisement = null,
-                        unread = 0
-                    )
-                }
-            }
-
-            // Also include matching inbox conversations (including unsaved numbers).
+            contactRows.forEach { contactResults[it.address.trim().lowercase()] = it }
             allConversations.filter { item ->
-                (item.title.contains(query, ignoreCase = true) ||
-                    item.address.contains(query, ignoreCase = true)) && matchesFilter(item)
+                (item.address.contains(query, ignoreCase = true) ||
+                    item.title.contains(query, ignoreCase = true)) && matchesFilter(item)
             }.forEach { item ->
                 contactResults.putIfAbsent(item.address.trim().lowercase(), item.copy(preview = item.address))
             }
@@ -654,10 +691,6 @@ class MainActivityActivity : Activity() {
             runCatching { store.searchMessages(query, 100) }.getOrDefault(emptyList()).forEach {
                 messageHits[it.id] = it
             }
-
-            // When the query is a contact's name, show recent messages from that contact too.
-            // Fetch recent messages for all matching contacts with one bounded provider query,
-            // rather than opening a separate SMS-provider cursor for every contact.
             runCatching {
                 store.loadRecentMessagesForAddresses(matchingContacts.map { it.number }, perAddressLimit = 5)
             }.getOrDefault(emptyList()).forEach { messageHits.putIfAbsent(it.id, it) }
@@ -680,7 +713,6 @@ class MainActivityActivity : Activity() {
                 .sortedByDescending { it.date }
                 .take(100)
 
-            val contactRows = contactResults.values.sortedByDescending { it.receivedAt }
             val messageRows = filteredMessageHits.map { message ->
                 val conversation = conversationsByAddress[message.address.trim().lowercase()]
                     ?: allConversations.firstOrNull {
@@ -705,26 +737,16 @@ class MainActivityActivity : Activity() {
                 ) return@withContext
 
                 container.removeAllViews()
-                val total = contactRows.size + messageRows.size
-                if (total == 0) {
+                val contactRowsFinal = contactResults.values.sortedByDescending { it.receivedAt }
+                if (contactRowsFinal.isNotEmpty()) {
                     container.addView(
-                        label("No contacts, numbers, or messages found", 13f, palette.textSecondary, Typeface.BOLD),
+                        label("CONTACTS & NUMBERS · ${contactRowsFinal.size}", 12f, palette.textSecondary, Typeface.BOLD),
                         marginParams(top = 22, bottom = 4)
                     )
-                    container.addView(createEmptyState(false), marginParams(top = 10))
-                    return@withContext
-                }
-
-                if (contactRows.isNotEmpty()) {
-                    container.addView(
-                        label("CONTACTS & NUMBERS · ${contactRows.size}", 12f, palette.textSecondary, Typeface.BOLD),
-                        marginParams(top = 22, bottom = 4)
-                    )
-                    contactRows.take(50).forEachIndexed { index, item ->
+                    contactRowsFinal.take(50).forEachIndexed { index, item ->
                         container.addView(createMessageCard(item), marginParams(top = if (index == 0) 8 else 10))
                     }
                 }
-
                 if (messageRows.isNotEmpty()) {
                     container.addView(
                         label("MESSAGES · ${messageRows.size}", 12f, palette.textSecondary, Typeface.BOLD),
@@ -733,6 +755,13 @@ class MainActivityActivity : Activity() {
                     messageRows.forEachIndexed { index, item ->
                         container.addView(createMessageCard(item), marginParams(top = if (index == 0) 8 else 10))
                     }
+                }
+                if (contactRowsFinal.isEmpty() && messageRows.isEmpty()) {
+                    container.addView(
+                        label("No contacts, numbers, or messages found", 13f, palette.textSecondary, Typeface.BOLD),
+                        marginParams(top = 22, bottom = 4)
+                    )
+                    container.addView(createEmptyState(false), marginParams(top = 10))
                 }
             }
         }
