@@ -102,12 +102,17 @@ class SystemSmsStore(private val context: Context) {
         return null
     }
 
-    /** Searches recent SMS bodies and addresses for the inbox-wide search UI. */
-    fun searchMessages(query: String, limit: Int = 100): List<SmsRecord> {
+    /** Streams SMS body/address matches in batches so the UI can display them immediately. */
+    suspend fun searchMessagesBatched(
+        query: String,
+        limit: Int = 500,
+        batchSize: Int = 10,
+        onBatch: suspend (List<SmsRecord>) -> Unit
+    ) {
         val term = query.trim()
-        if (term.isBlank()) return emptyList()
+        if (term.isBlank() || limit <= 0 || batchSize <= 0) return
         val pattern = "%$term%"
-        val messages = mutableListOf<SmsRecord>()
+        val batch = mutableListOf<SmsRecord>()
         resolver.query(
             Telephony.Sms.CONTENT_URI,
             PROJECTION,
@@ -119,11 +124,46 @@ class SystemSmsStore(private val context: Context) {
             ),
             null
         )?.use { cursor ->
-            while (cursor.moveToNext() && messages.size < limit) {
-                messages += cursor.toRecord()
+            while (cursor.moveToNext()) {
+                batch += cursor.toRecord()
+                if (batch.size >= batchSize) {
+                    onBatch(batch.toList())
+                    batch.clear()
+                }
             }
         }
-        return messages
+        if (batch.isNotEmpty()) onBatch(batch.toList())
+    }
+
+    /** Streams recent messages from matching contacts without waiting for the full scan. */
+    suspend fun loadRecentMessagesForAddressesBatched(
+        addresses: Collection<String>,
+        perAddressLimit: Int = 5,
+        scanLimit: Int = MAX_THREAD_SCAN,
+        batchSize: Int = 10,
+        onBatch: suspend (List<SmsRecord>) -> Unit
+    ) {
+        val targets = addresses.map(String::trim).filter(String::isNotBlank).distinct()
+        if (targets.isEmpty() || perAddressLimit <= 0 || scanLimit <= 0 || batchSize <= 0) return
+
+        val counts = IntArray(targets.size)
+        val batch = mutableListOf<SmsRecord>()
+        queryRecentSms(scanLimit.coerceAtMost(MAX_THREAD_SCAN))?.use { cursor ->
+            while (cursor.moveToNext()) {
+                val record = cursor.toRecord()
+                val targetIndex = targets.indexOfFirst { SmsAddresses.same(context, it, record.address) }
+                if (targetIndex >= 0 && counts[targetIndex] < perAddressLimit) {
+                    batch += record
+                    counts[targetIndex]++
+                    if (batch.size >= batchSize) {
+                        onBatch(batch.toList())
+                        batch.clear()
+                    }
+                }
+                if (counts.all { it >= perAddressLimit }) break
+            }
+        }
+        if (batch.isNotEmpty()) onBatch(batch.toList())
     }
 
     /**
