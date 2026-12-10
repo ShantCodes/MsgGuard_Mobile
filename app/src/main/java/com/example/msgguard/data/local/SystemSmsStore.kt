@@ -88,6 +88,20 @@ class SystemSmsStore(private val context: Context) {
         return deleted
     }
 
+    /** Finds the newly delivered provider row corresponding to a received SMS body. */
+    fun findLatestMessage(address: String, body: String): SmsRecord? {
+        resolver.query(
+            Telephony.Sms.CONTENT_URI,
+            PROJECTION,
+            "${Telephony.Sms.ADDRESS} = ? AND ${Telephony.Sms.BODY} = ?",
+            arrayOf(address, body),
+            "${Telephony.Sms.DATE} DESC"
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) return cursor.toRecord()
+        }
+        return null
+    }
+
     /** Searches recent SMS bodies and addresses for the inbox-wide search UI. */
     fun searchMessages(query: String, limit: Int = 100): List<SmsRecord> {
         val term = query.trim()
