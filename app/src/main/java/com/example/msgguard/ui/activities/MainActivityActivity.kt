@@ -1,5 +1,7 @@
 package com.example.msgguard.ui.activities
 
+import com.example.msgguard.R
+
 import android.Manifest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
@@ -266,9 +268,9 @@ class MainActivityActivity : Activity() {
         }
         content.addView(createTopBar())
         content.addView(createTitleRow(), marginParams(top = 28))
-        searchInput = createSearchInput()
+        val searchBar = createSearchInput()
         searchInput.setText(searchQuery)
-        content.addView(searchInput, marginParams(top = 18))
+        content.addView(searchBar, marginParams(top = 18))
         content.addView(createFilterBar(), marginParams(top = 14))
         val inboxContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content.addView(inboxContent)
@@ -435,14 +437,16 @@ class MainActivityActivity : Activity() {
         addView(label("MsgGuard", 20f, palette.text, Typeface.BOLD).apply { setPadding(dp(12), 0, 0, 0) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         addView(ImageButton(this@MainActivityActivity).apply {
             contentDescription = "New message"
-            setImageDrawable(iosIcon("compose", Color.WHITE))
+            setImageResource(R.drawable.border_color_24)
+            imageTintList = ColorStateList.valueOf(Color.WHITE)
             background = rounded(palette.brand, 18)
             setPadding(dp(10), dp(10), dp(10), dp(10))
             setOnClickListener { openConversation("") }
         }, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(8) })
         addView(ImageButton(this@MainActivityActivity).apply {
             contentDescription = "Open settings"
-            setImageDrawable(iosIcon("settings", palette.textSecondary))
+            setImageResource(R.drawable.settings_24)
+            imageTintList = ColorStateList.valueOf(palette.textSecondary)
             background = rounded(palette.surfaceVariant, 18)
             setPadding(dp(10), dp(10), dp(10), dp(10))
             setOnClickListener { showSettings() }
@@ -564,16 +568,28 @@ class MainActivityActivity : Activity() {
     }
 
 
-    private fun createSearchInput() = EditText(this).apply {
-        hint = "Search conversations or messages"
-        textSize = 15f
-        setTextColor(palette.text)
-        setHintTextColor(palette.textSecondary)
-        inputType = InputType.TYPE_CLASS_TEXT
-        setSingleLine(true)
+    private fun createSearchInput(): View = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
         background = rounded(palette.surface, 18, palette.outline)
-        setPadding(dp(16), dp(12), dp(16), dp(12))
-        contentDescription = "Search conversations and SMS messages"
+        setPadding(dp(14), 0, dp(14), 0)
+        addView(ImageView(this@MainActivityActivity).apply {
+            setImageResource(R.drawable.search_24)
+            imageTintList = ColorStateList.valueOf(palette.textSecondary)
+            contentDescription = "Search"
+        }, LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(10) })
+        searchInput = EditText(this@MainActivityActivity).apply {
+            hint = "Search conversations or messages"
+            textSize = 15f
+            setTextColor(palette.text)
+            setHintTextColor(palette.textSecondary)
+            inputType = InputType.TYPE_CLASS_TEXT
+            setSingleLine(true)
+            background = null
+            setPadding(0, dp(12), 0, dp(12))
+            contentDescription = "Search conversations and SMS messages"
+        }
+        addView(searchInput, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     }
 
     private fun performSearch(query: String, container: LinearLayout) {
@@ -1065,23 +1081,32 @@ class MainActivityActivity : Activity() {
             .show()
     }
 
-   private fun createStatusPill(isAdvertisement: Boolean?): TextView {
-    val (text, color) = when (isAdvertisement) {
-        true -> "Ad" to palette.warning
-        false -> "Safe" to palette.success
-        null -> "SMS conversation" to palette.brand
-    }
-
-    return label(text, 12f, color, Typeface.BOLD).apply {
-        gravity = Gravity.CENTER
-        setPadding(dp(9), dp(5), dp(9), dp(5))
-        background = rounded(statusBackground(isAdvertisement), 12)
-        layoutParams = LinearLayout.LayoutParams(
+    private fun createStatusPill(isAdvertisement: Boolean?): View {
+        val pill = if (isAdvertisement == false) {
+            LinearLayout(this).apply {
+                gravity = Gravity.CENTER
+                addView(ImageView(this@MainActivityActivity).apply {
+                    setImageResource(R.drawable.verified_user_24)
+                    imageTintList = ColorStateList.valueOf(palette.success)
+                    contentDescription = "Safe"
+                }, LinearLayout.LayoutParams(dp(18), dp(18)))
+            }
+        } else {
+            val (text, color) = if (isAdvertisement == true) {
+                "Ad" to palette.warning
+            } else {
+                "SMS conversation" to palette.brand
+            }
+            label(text, 12f, color, Typeface.BOLD).apply { gravity = Gravity.CENTER }
+        }
+        pill.setPadding(dp(9), dp(5), dp(9), dp(5))
+        pill.background = rounded(statusBackground(isAdvertisement), 12)
+        pill.layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
         )
+        return pill
     }
-}
 
     private fun createEmptyState(hasAnyMessages: Boolean): View {
         val needsRole = !isDefaultSmsApp()
