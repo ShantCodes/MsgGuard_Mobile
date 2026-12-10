@@ -1199,7 +1199,7 @@ class MainActivityActivity : Activity() {
     ): List<InboxItem> {
         val directory = ContactDirectory(this)
         val manualLabels = SmsHistoryStore(this).manualClassifications()
-        val aiLabels = MessageClassificationStore(this).latestBySender()
+        val aiLabels = runCatching { MessageClassificationStore(this).latestBySender() }.getOrDefault(emptyList())
         return runCatching {
             SystemSmsStore(this).loadThreads()
                 .sortedByDescending { it.date }
@@ -1222,10 +1222,10 @@ class MainActivityActivity : Activity() {
                         preview = reaction?.let { "Reacted with $it" } ?: thread.preview,
                         receivedAt = thread.date,
                         isAdvertisement = manualLabels[thread.address.trim().lowercase()]
-                            ?: result?.isAdvertisement
                             ?: aiLabels.firstOrNull { (sender, _) ->
                                 SmsAddresses.same(this, sender, thread.address)
-                            }?.second,
+                            }?.second
+                            ?: result?.isAdvertisement,
                         unread = thread.unreadCount
                     )
                 }
