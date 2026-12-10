@@ -451,7 +451,7 @@ class ConversationActivity : Activity() {
         loadedMessages.clear()
         hasMoreOlderMessages = true
         loadingOlderMessages = false
-        messageAdapter.setEmptyText("Loading messages…")
+        messageAdapter.setEmptyText("")
         messageAdapter.submitMessages(emptyList())
     }
 
@@ -930,7 +930,23 @@ private inner class MessageAdapter :
             body.movementMethod = LinkMovementMethod.getInstance()
             body.linksClickable = true
             body.setLinkTextColor(if (outgoing) Color.WHITE else Color.rgb(25, 118, 210))
-            holder.linkPreview?.let { bindLinkPreview(message, it, outgoing, bubbleMax) }
+            // LinkMovementMethod handles taps on URLs, so put the long-press action
+            // directly on the text view instead of relying only on the row parent.
+            body.setOnLongClickListener {
+                showMessageActions(message, bubble)
+                true
+            }
+            bubble.setOnLongClickListener {
+                showMessageActions(message, bubble)
+                true
+            }
+            holder.linkPreview?.let { preview ->
+                bindLinkPreview(message, preview, outgoing, bubbleMax)
+                preview.setOnLongClickListener {
+                    showMessageActions(message, bubble)
+                    true
+                }
+            }
             // Give the resting heart badge more visual weight without changing
             // the full-screen reaction sequence or its hero animation.
             val isHeartReaction = reaction == "❤️"
