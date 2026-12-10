@@ -1,5 +1,7 @@
 package com.example.msgguard.worker
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
@@ -23,6 +25,9 @@ class FullClassificationWorker(
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
+        if (applicationContext.checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) {
+            return Result.failure()
+        }
         val messages = runCatching {
             SystemSmsStore(applicationContext).loadAllIncomingMessages()
         }.getOrElse { return Result.retry() }
