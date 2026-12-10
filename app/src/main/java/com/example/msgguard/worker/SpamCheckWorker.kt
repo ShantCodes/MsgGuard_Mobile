@@ -38,10 +38,16 @@ class SpamCheckWorker(
                     )
                 }
             }
-            if (notifyUser && !spamResult.isSpam) SmsNotifier(applicationContext).notify(sender, content)
+            val manuallyMarkedAdvertisement = history.manualClassifications()[
+                history.manualLabelKey(sender)
+            ] == true
+            if (notifyUser && !spamResult.isSpam && !manuallyMarkedAdvertisement) {
+                SmsNotifier(applicationContext).notify(sender, content)
+            }
         }.onFailure { error ->
+            // Unknown classification must never trigger a notification. Wait until
+            // the message is successfully classified as safe before notifying.
             history.save(sender, content, null, error.message ?: error.javaClass.simpleName)
-            if (notifyUser) SmsNotifier(applicationContext).notify(sender, content)
         }
         InboxEvents.publish(applicationContext)
         return Result.success()
