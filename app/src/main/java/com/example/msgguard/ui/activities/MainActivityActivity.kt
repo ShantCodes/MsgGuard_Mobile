@@ -1,5 +1,7 @@
 package com.example.msgguard.ui.activities
 
+import com.example.msgguard.R
+
 import android.Manifest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
