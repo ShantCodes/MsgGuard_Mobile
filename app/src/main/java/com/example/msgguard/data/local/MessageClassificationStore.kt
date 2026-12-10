@@ -37,6 +37,25 @@ class MessageClassificationStore(context: Context) :
     }
 
     @Synchronized
+    fun latestBySender(): List<Pair<String, Boolean>> {
+        val results = mutableListOf<Pair<String, Boolean>>()
+        readableDatabase.query(
+            TABLE_NAME,
+            arrayOf("sender", "is_ad"),
+            null,
+            null,
+            null,
+            null,
+            "classified_at DESC"
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                results += cursor.getString(0) to (cursor.getInt(1) == 1)
+            }
+        }
+        return results
+    }
+
+    @Synchronized
     fun advertisementIds(): List<Long> {
         val ids = mutableListOf<Long>()
         readableDatabase.query(
