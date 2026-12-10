@@ -1,7 +1,6 @@
 package com.example.msgguard.ui.activities
 
 import android.Manifest
-import android.app.Activity
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -18,6 +17,7 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
@@ -26,7 +26,7 @@ import com.example.msgguard.worker.DeleteAdvertisementMessagesWorker
 import com.example.msgguard.worker.FullClassificationWorker
 
 /** Dedicated settings screen for appearance and device-wide message actions. */
-class SettingsActivity : Activity() {
+class SettingsActivity : AppCompatActivity() {
     private lateinit var palette: Palette
     private lateinit var content: LinearLayout
     private lateinit var classificationProgress: ProgressBar
