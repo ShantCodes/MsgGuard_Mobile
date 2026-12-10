@@ -320,8 +320,7 @@ class MainActivityActivity : Activity() {
         } else if (checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) {
             inboxContent.addView(createEmptyState(false), marginParams(top = 12))
         } else {
-            inboxContent.addView(createSectionLabel(0), marginParams(top = 26, bottom = 4))
-            inboxContent.addView(createLoadingState(), marginParams(top = 12))
+            // Load silently in the background; don't show a loading placeholder.
             loadInboxIfNeeded()
         }
     }
@@ -353,8 +352,16 @@ class MainActivityActivity : Activity() {
         if (inboxLoadInFlight || !hasMoreInbox) return
         inboxLoadInFlight = true
         uiScope.launch(Dispatchers.IO) {
+            val activeFilter = selectedFilter
             val classifiedMessages = SmsHistoryStore(this@MainActivityActivity).load()
-            val newItems = loadInboxMessages(classifiedMessages, currentPage, pageSize)
+            val starredOnly = activeFilter == MessageFilter.STARRED
+            val requestedPageSize = if (starredOnly) Int.MAX_VALUE else pageSize
+            val newItems = loadInboxMessages(
+                classifiedMessages,
+                currentPage,
+                requestedPageSize,
+                starredOnly = starredOnly
+            )
             withContext(Dispatchers.Main) {
                 inboxLoadInFlight = false
                 if (isFinishing || isDestroyed) return@withContext
@@ -367,7 +374,7 @@ class MainActivityActivity : Activity() {
 
                 val currentList = cachedInbox ?: emptyList()
 
-                hasMoreInbox = newItems.size == pageSize
+                hasMoreInbox = !starredOnly && newItems.size == pageSize
 
                 if (newItems.isNotEmpty()) {
                     cachedInbox = currentList + newItems
@@ -454,6 +461,12 @@ class MainActivityActivity : Activity() {
             setOnClickListener {
                 selectedFilter = filter
                 resetScroll = true
+                // Each filter must start from its own complete source list. In
+                // particular, Stars cannot be derived from only the first inbox page.
+                cachedInbox = null
+                currentPage = 0
+                hasMoreInbox = true
+                if (inboxLoadInFlight) inboxRefreshPending = true
                 renderInbox()
             }
         }
@@ -1083,12 +1096,20 @@ class MainActivityActivity : Activity() {
         )
     }
 
-    private fun loadInboxMessages(classified: List<StoredSms>, page: Int, pageSize: Int): List<InboxItem> {
+    private fun loadInboxMessages(
+        classified: List<StoredSms>,
+        page: Int,
+        pageSize: Int,
+        starredOnly: Boolean = false
+    ): List<InboxItem> {
         val directory = ContactDirectory(this)
         val manualLabels = SmsHistoryStore(this).manualClassifications()
         return runCatching {
             SystemSmsStore(this).loadThreads()
                 .sortedByDescending { it.date }
+                .let { threads ->
+                    if (starredOnly) threads.filter { isStarred(it.address) } else threads
+                }
                 .drop(page * pageSize)
                 .take(pageSize)
                 .map { thread ->
