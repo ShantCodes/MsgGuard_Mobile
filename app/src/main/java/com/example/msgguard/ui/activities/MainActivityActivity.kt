@@ -266,9 +266,9 @@ class MainActivityActivity : Activity() {
         }
         content.addView(createTopBar())
         content.addView(createTitleRow(), marginParams(top = 28))
-        searchInput = createSearchInput()
+        val searchBar = createSearchInput()
         searchInput.setText(searchQuery)
-        content.addView(searchInput, marginParams(top = 18))
+        content.addView(searchBar, marginParams(top = 18))
         content.addView(createFilterBar(), marginParams(top = 14))
         val inboxContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content.addView(inboxContent)
