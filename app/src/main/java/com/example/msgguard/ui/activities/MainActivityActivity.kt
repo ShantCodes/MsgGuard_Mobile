@@ -265,7 +265,6 @@ class MainActivityActivity : Activity() {
         }
         content.addView(createTopBar())
         content.addView(createTitleRow(), marginParams(top = 28))
-        if (selectionMode) content.addView(createSelectionToolbar(), marginParams(top = 14))
         searchInput = createSearchInput()
         searchInput.setText(searchQuery)
         content.addView(searchInput, marginParams(top = 18))
@@ -301,7 +300,21 @@ class MainActivityActivity : Activity() {
         screen.addView(scrollView, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
-        ))
+        ).apply {
+            // Reserve room for the fixed bulk-action bar while selecting chats.
+            if (selectionMode) bottomMargin = dp(88)
+        })
+        if (selectionMode) {
+            screen.addView(createSelectionToolbar(), FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM
+            ).apply {
+                leftMargin = dp(16)
+                rightMargin = dp(16)
+                bottomMargin = dp(16)
+            })
+        }
         overlayLayer = FrameLayout(this).apply { visibility = View.INVISIBLE }
         screen.addView(overlayLayer, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -953,7 +966,9 @@ class MainActivityActivity : Activity() {
                 if (!removed) {
                     Toast.makeText(this, "MsgGuard needs to be the default SMS app to delete messages.", Toast.LENGTH_LONG).show()
                 } else {
-                    renderInbox()
+                    // Invalidate the cached inbox before rendering so the deleted
+                    // conversation doesn't remain visible from the previous page.
+                    refreshInbox()
                 }
             }
             .show()
