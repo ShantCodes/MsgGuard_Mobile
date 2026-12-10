@@ -11,13 +11,11 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.example.msgguard.R
 import com.example.msgguard.data.local.MessageClassificationStore
-import com.example.msgguard.data.local.SmsHistoryStore
 import com.example.msgguard.data.local.SystemSmsStore
 import com.example.msgguard.data.repository.SmsRepositoryImpl
 import com.example.msgguard.domain.usecase.IdentifySpamUseCase
 import com.example.msgguard.domain.usecase.SmsMessage
 import com.example.msgguard.sms.InboxEvents
-import android.provider.Telephony
 
 class FullClassificationWorker(
     context: Context,
@@ -33,7 +31,6 @@ class FullClassificationWorker(
         setForeground(foregroundInfo(0, total))
         setProgress(workDataOf(KEY_PROCESSED to 0, KEY_TOTAL to total, KEY_PERCENT to if (total == 0) 100 else 0))
 
-        val history = SmsHistoryStore(applicationContext)
         val classifications = MessageClassificationStore(applicationContext)
         val useCase = IdentifySpamUseCase(SmsRepositoryImpl(applicationContext))
         var processed = 0
@@ -43,8 +40,7 @@ class FullClassificationWorker(
             if (isStopped) return Result.success()
             val result = useCase.execute(SmsMessage(message.id.toString(), message.body, message.address))
             result.onSuccess { spam ->
-                classifications.save(message.id, message.address, message.body, spam.isSpam)
-                history.save(message.address, message.body, spam.isSpam)
+                classifications.save(message.id, message.address, message.body, spam.isSpam, message.date)
             }.onFailure {
                 failures++
             }
