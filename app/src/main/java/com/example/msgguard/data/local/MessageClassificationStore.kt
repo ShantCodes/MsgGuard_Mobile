@@ -16,21 +16,27 @@ class MessageClassificationStore(context: Context) :
                 sender TEXT NOT NULL,
                 body TEXT NOT NULL,
                 is_ad INTEGER NOT NULL,
+                message_date INTEGER NOT NULL,
                 classified_at INTEGER NOT NULL
             )
             """.trimIndent()
         )
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE $TABLE_NAME ADD COLUMN message_date INTEGER NOT NULL DEFAULT 0")
+        }
+    }
 
     @Synchronized
-    fun save(smsId: Long, sender: String, body: String, isAdvertisement: Boolean) {
+    fun save(smsId: Long, sender: String, body: String, isAdvertisement: Boolean, messageDate: Long) {
         val values = android.content.ContentValues().apply {
             put("sms_id", smsId)
             put("sender", sender)
             put("body", body)
             put("is_ad", if (isAdvertisement) 1 else 0)
+            put("message_date", messageDate)
             put("classified_at", System.currentTimeMillis())
         }
         writableDatabase.insertWithOnConflict(TABLE_NAME, null, values, SQLiteDatabase.CONFLICT_REPLACE)
@@ -46,7 +52,7 @@ class MessageClassificationStore(context: Context) :
             null,
             null,
             null,
-            "classified_at DESC"
+            "message_date DESC, sms_id DESC"
         ).use { cursor ->
             while (cursor.moveToNext()) {
                 latest.putIfAbsent(cursor.getString(0), cursor.getInt(1) == 1)
@@ -74,7 +80,7 @@ class MessageClassificationStore(context: Context) :
 
     companion object {
         private const val DATABASE_NAME = "message_classifications.db"
-        private const val DATABASE_VERSION = 1
+        private const val DATABASE_VERSION = 2
         private const val TABLE_NAME = "classifications"
     }
 }
