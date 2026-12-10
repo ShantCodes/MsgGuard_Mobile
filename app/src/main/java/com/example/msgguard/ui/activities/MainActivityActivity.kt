@@ -653,11 +653,11 @@ class MainActivityActivity : Activity() {
             }
 
             // When the query is a contact's name, show recent messages from that contact too.
-            matchingContacts.forEach { contact ->
-                runCatching { store.loadConversation(contact.number) }.getOrDefault(emptyList())
-                    .takeLast(5)
-                    .forEach { messageHits.putIfAbsent(it.id, it) }
-            }
+            // Fetch recent messages for all matching contacts with one bounded provider query,
+            // rather than opening a separate SMS-provider cursor for every contact.
+            runCatching {
+                store.loadRecentMessagesForAddresses(matchingContacts.map { it.number }, perAddressLimit = 5)
+            }.getOrDefault(emptyList()).forEach { messageHits.putIfAbsent(it.id, it) }
 
             val filteredMessageHits = messageHits.values
                 .filter { message ->
