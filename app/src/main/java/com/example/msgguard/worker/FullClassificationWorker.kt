@@ -43,11 +43,13 @@ class FullClassificationWorker(
 
         for (message in messages) {
             if (isStopped) return Result.success()
-            val result = useCase.execute(SmsMessage(message.id.toString(), message.body, message.address))
-            result.onSuccess { spam ->
-                classifications.save(message.id, message.address, message.body, spam.isSpam, message.date)
-            }.onFailure {
-                failures++
+            if (runAttemptCount == 0 || !classifications.isClassified(message.id)) {
+                val result = useCase.execute(SmsMessage(message.id.toString(), message.body, message.address))
+                result.onSuccess { spam ->
+                    classifications.save(message.id, message.address, message.body, spam.isSpam, message.date)
+                }.onFailure {
+                    failures++
+                }
             }
 
             processed++
@@ -59,7 +61,7 @@ class FullClassificationWorker(
         }
 
         InboxEvents.publish(applicationContext)
-        if (failures > 0) return Result.retry()
+        if (failures > 0) return if (runAttemptCount < MAX_RETRIES) Result.retry() else Result.failure()
         return Result.success(workDataOf(KEY_PROCESSED to processed, KEY_TOTAL to total, KEY_PERCENT to 100))
     }
 
@@ -96,5 +98,6 @@ class FullClassificationWorker(
         private const val CHANNEL_ID = "background_tasks"
         private const val NOTIFICATION_ID = 4201
         private const val UPDATE_INTERVAL = 5
+        private const val MAX_RETRIES = 2
     }
 }
