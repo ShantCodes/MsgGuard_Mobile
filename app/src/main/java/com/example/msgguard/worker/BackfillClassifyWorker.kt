@@ -3,6 +3,7 @@ package com.example.msgguard.worker
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.example.msgguard.data.local.MessageClassificationStore
 import com.example.msgguard.data.local.SmsHistoryStore
 import com.example.msgguard.data.local.StoredSms
 import com.example.msgguard.data.local.SystemSmsStore
@@ -28,6 +29,7 @@ class BackfillClassifyWorker(
             }
         }
         val history = SmsHistoryStore(applicationContext)
+        val classifications = MessageClassificationStore(applicationContext)
         val known = history.load().toMutableList()
         val useCase = IdentifySpamUseCase(SmsRepositoryImpl(applicationContext))
         var classified = 0
@@ -39,6 +41,7 @@ class BackfillClassifyWorker(
             val result = useCase.execute(SmsMessage("backfill", message.body, message.address))
             result.onSuccess { spamResult ->
                 history.save(message.address, message.body, spamResult.isSpam)
+                classifications.save(message.id, message.address, message.body, spamResult.isSpam, message.date)
             }.onFailure { error ->
                 failures += 1
                 history.save(message.address, message.body, null, error.message?.take(200))
