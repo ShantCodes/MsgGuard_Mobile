@@ -1,7 +1,9 @@
 package com.example.msgguard.ui.activities
 
+import android.Manifest
 import android.app.Activity
 import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -15,6 +17,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
@@ -119,6 +122,10 @@ class SettingsActivity : Activity() {
             13f, palette.secondary
         ), params(top = 5, bottom = 14))
         addView(actionText("Start classification") {
+            if (checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) {
+                Toast.makeText(this@SettingsActivity, "Allow SMS access in Android app permissions first.", Toast.LENGTH_LONG).show()
+                return@actionText
+            }
             val request = OneTimeWorkRequestBuilder<FullClassificationWorker>().build()
             WorkManager.getInstance(this@SettingsActivity).enqueueUniqueWork(
                 FullClassificationWorker.WORK_NAME,
@@ -142,7 +149,7 @@ class SettingsActivity : Activity() {
     private fun deleteAdsCard(): View = card().apply {
         addView(text("Delete all detected ad messages", 16f, palette.text, Typeface.BOLD))
         addView(text(
-            "Permanently remove every SMS that MsgGuard's AI classified as an advertisement. Messages deleted here cannot be recovered.",
+            "Run AI classification first, then permanently remove every SMS classified as an advertisement. Deleted messages cannot be recovered.",
             13f, palette.secondary
         ), params(top = 5, bottom = 14))
         deleteButton = actionText("Delete ad messages") {
