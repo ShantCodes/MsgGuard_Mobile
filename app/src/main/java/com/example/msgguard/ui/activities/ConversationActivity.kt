@@ -198,7 +198,23 @@ class ConversationActivity : Activity() {
     private var contactSearchGeneration = 0
     private val mainHandler = Handler(Looper.getMainLooper())
     private val refreshRunnable = Runnable { refreshMessages() }
-    private val dark by lazy { getSharedPreferences("ui_preferences", MODE_PRIVATE).getBoolean("dark_mode", false) }
+    private val dark: Boolean
+        get() {
+            val preferences = getSharedPreferences("ui_preferences", MODE_PRIVATE)
+            return when (preferences.getString("theme_mode", null)) {
+                "dark" -> true
+                "light" -> false
+                else -> {
+                    if (!preferences.contains("theme_mode") && preferences.contains("dark_mode")) {
+                        preferences.getBoolean("dark_mode", false)
+                    } else {
+                        (resources.configuration.uiMode and
+                            android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                            android.content.res.Configuration.UI_MODE_NIGHT_YES
+                    }
+                }
+            }
+        }
     private val colors by lazy { ConversationColors(dark) }
     private val smsObserver = object : ContentObserver(mainHandler) {
         override fun onChange(selfChange: Boolean) = scheduleRefresh()
