@@ -890,11 +890,8 @@ class MainActivityActivity : Activity() {
                             gravity = Gravity.CENTER
                             addView(focusAction("Classify") { showSubmenu("classify") },
                                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                            addView(focusAction("Delete") {
-                                val cardToDelete = focusedCard
-                                clearConversationFocus()
-                                confirmDeleteThread(item, cardToDelete)
-                            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                            addView(focusAction("Delete") { showSubmenu("delete") },
+                                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                             addView(focusAction("More  ⋯") { showSubmenu("more") },
                                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                         }
@@ -907,7 +904,27 @@ class MainActivityActivity : Activity() {
                                 textSize = 13f
                                 setTextColor(palette.textSecondary)
                             })
-                            if (kind == "classify") {
+                            if (kind == "delete") {
+                                addView(label("Delete this conversation?", 14f, palette.textSecondary, Typeface.BOLD).apply {
+                                    gravity = Gravity.CENTER
+                                    setPadding(dp(12), dp(10), dp(12), dp(8))
+                                })
+                                addView(TextView(this@MainActivityActivity).apply {
+                                    text = "Delete conversation"
+                                    textSize = 14f
+                                    setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+                                    setTextColor(Color.WHITE)
+                                    gravity = Gravity.CENTER
+                                    setPadding(dp(18), dp(11), dp(18), dp(11))
+                                    background = rounded(Color.rgb(211, 47, 47), 14)
+                                    setOnClickListener {
+                                        deleteConversationWithAnimation(item, focusedCard)
+                                    }
+                                }, LinearLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.WRAP_CONTENT
+                                ).apply { setMargins(dp(8), dp(6), dp(8), dp(8)) })
+                            } else if (kind == "classify") {
                                 addView(focusAction("Advertisement") {
                                     SmsHistoryStore(this@MainActivityActivity).setManualClassification(item.address, true)
                                     clearConversationFocus()
@@ -1071,35 +1088,37 @@ class MainActivityActivity : Activity() {
         overlayLayer.visibility = View.INVISIBLE
     }
 
-    private fun confirmDeleteThread(message: InboxItem, target: View?) {
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Delete conversation")
-            .setMessage("Delete all messages with ${message.title}?")
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Delete") { _, _ ->
-                val deleteAfterAnimation: (restoreTarget: () -> Unit) -> Unit = { restoreTarget ->
-                    uiScope.launch {
-                        val removed = withContext(Dispatchers.IO) {
-                            runCatching { SystemSmsStore(this@MainActivityActivity).deleteThread(message.address) }
-                                .getOrDefault(false)
-                        }
-                        if (!removed) {
-                            restoreTarget()
-                            Toast.makeText(
-                                this@MainActivityActivity,
-                                "MsgGuard needs to be the default SMS app to delete messages.",
-                                Toast.LENGTH_LONG
-                            ).show()
-                        } else {
-                            // Refresh only after the dust effect completes.
-                            refreshInbox()
-                        }
-                    }
+    private fun deleteConversationWithAnimation(message: InboxItem, target: View?) {
+        val deleteAfterAnimation: (restoreTarget: () -> Unit) -> Unit = { restoreTarget ->
+            uiScope.launch {
+                val removed = withContext(Dispatchers.IO) {
+                    runCatching { SystemSmsStore(this@MainActivityActivity).deleteThread(message.address) }
+                        .getOrDefault(false)
                 }
-                if (target != null) DustDeleteAnimator.play(target, deleteAfterAnimation)
-                else deleteAfterAnimation {}
+                if (!removed) {
+                    restoreTarget()
+                    Toast.makeText(
+                        this@MainActivityActivity,
+                        "MsgGuard needs to be the default SMS app to delete messages.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    showConversationFocus(message, target ?: return@launch)
+                } else {
+                    refreshInbox()
+                }
             }
-            .show()
+        }
+
+        clearConversationFocus()
+        if (target != null) {
+            // Let the focused-card snapshot return to its original inbox position first.
+            mainHandler.postDelayed({
+                if (target.isAttachedToWindow) DustDeleteAnimator.play(target, deleteAfterAnimation)
+                else deleteAfterAnimation {}
+            }, 220L)
+        } else {
+            mainHandler.postDelayed({ deleteAfterAnimation {} }, 220L)
+        }
     }
 
     private fun createStatusPill(isAdvertisement: Boolean?): View {
