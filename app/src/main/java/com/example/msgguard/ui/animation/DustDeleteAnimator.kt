@@ -99,8 +99,6 @@ object DustDeleteAnimator {
             val columns = 12
             val rows = 16
             val random = Random(7319)
-            val cellWidth = widthOr(bitmap.width, columns)
-            val cellHeight = widthOr(bitmap.height, rows)
             val density = resources.displayMetrics.density
             particles = buildList {
                 for (row in 0 until rows) {
@@ -129,8 +127,6 @@ object DustDeleteAnimator {
                 }
             }
         }
-
-        private fun widthOr(value: Int, divisions: Int) = (value / divisions).coerceAtLeast(1)
 
         fun start(onFinished: () -> Unit) {
             animator?.cancel()
