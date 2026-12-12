@@ -37,6 +37,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.animation.ValueAnimator
+import android.animation.LayoutTransition
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import android.widget.EditText
@@ -79,6 +80,8 @@ class MainActivityActivity : Activity() {
     private var watching = false
     private var inboxLoadInFlight = false
     private var inboxRefreshPending = false
+    private var refreshInProgress = false
+    private var refreshPageCount = 1
 
     private var currentPage = 0
     private val pageSize = 30
@@ -193,16 +196,17 @@ class MainActivityActivity : Activity() {
 
     private fun refreshInbox() {
         if (isFinishing || isDestroyed) return
-        cachedInbox = null
-        currentPage = 0
-        hasMoreInbox = true
-
         if (inboxLoadInFlight) {
             inboxRefreshPending = true
             return
         }
 
-        renderInbox()
+        // Keep the currently rendered list visible while a fresh snapshot is loaded.
+        refreshPageCount = currentPage.coerceAtLeast(1)
+        refreshInProgress = true
+        currentPage = 0
+        hasMoreInbox = true
+        loadInboxIfNeeded()
     }
 
     private fun handleExternalIntent(intent: Intent?) {
@@ -373,10 +377,15 @@ class MainActivityActivity : Activity() {
         uiScope.launch(Dispatchers.IO) {
             val classifiedMessages = SmsHistoryStore(this@MainActivityActivity).load()
             val starredOnly = activeFilter == MessageFilter.STARRED
-            val requestedPageSize = if (starredOnly) Int.MAX_VALUE else pageSize
+            val refreshing = refreshInProgress
+            val requestedPageSize = when {
+                starredOnly -> Int.MAX_VALUE
+                refreshing -> refreshPageCount * pageSize
+                else -> pageSize
+            }
             val newItems = loadInboxMessages(
                 classifiedMessages,
-                requestedPage,
+                if (refreshing) 0 else requestedPage,
                 requestedPageSize,
                 starredOnly = starredOnly
             )
@@ -390,22 +399,44 @@ class MainActivityActivity : Activity() {
                     return@withContext
                 }
 
-                val currentList = cachedInbox ?: emptyList()
-
-                hasMoreInbox = !starredOnly && newItems.size == pageSize
-
-                if (newItems.isNotEmpty()) {
-                    cachedInbox = currentList + newItems
-                    currentPage++
-                    renderInbox()
-                } else if (cachedInbox == null) {
-                    cachedInbox = emptyList()
-                    renderInbox()
+                if (refreshInProgress) {
+                    val previousItems = cachedInbox.orEmpty()
+                    val refreshedAddresses = newItems.mapTo(hashSetOf()) { it.address }
+                    // Replace updated conversations, add new ones, and retain older
+                    // paginated rows that were not part of this refresh snapshot.
+                    cachedInbox = newItems + previousItems.filter { it.address !in refreshedAddresses }
+                    currentPage = if (newItems.isEmpty()) 0
+                        else ((newItems.size + pageSize - 1) / pageSize)
+                    hasMoreInbox = !starredOnly && newItems.size == requestedPageSize
+                    refreshInProgress = false
+                    refreshVisibleInbox()
+                } else {
+                    val currentList = cachedInbox.orEmpty()
+                    hasMoreInbox = !starredOnly && newItems.size == pageSize
+                    if (newItems.isNotEmpty()) {
+                        cachedInbox = currentList + newItems
+                        currentPage++
+                        refreshVisibleInbox()
+                    } else if (cachedInbox == null) {
+                        cachedInbox = emptyList()
+                        refreshVisibleInbox()
+                    }
                 }
             }
         }
     }
 
+
+    private fun refreshVisibleInbox() {
+        if (searchQuery.isNotBlank()) {
+            mainHandler.removeCallbacks(searchRunnable)
+            mainHandler.post(searchRunnable)
+            return
+        }
+        val container = findInboxContent()
+        val inbox = cachedInbox ?: return
+        if (container != null) populateInbox(container, inbox) else renderInbox()
+    }
 
     private fun populateInbox(container: LinearLayout, inbox: List<InboxItem>) {
         val filtered = inbox.filter { message ->
@@ -416,13 +447,84 @@ class MainActivityActivity : Activity() {
                 MessageFilter.STARRED -> isStarred(message.address)
             }
         }.sortedWith(compareByDescending<InboxItem> { isPinned(it.address) }.thenByDescending { it.receivedAt })
-        container.removeAllViews()
-        container.addView(createSectionLabel(filtered.size), marginParams(top = 26, bottom = 4))
-        if (filtered.isEmpty()) container.addView(createEmptyState(inbox.isNotEmpty()), marginParams(top = 12))
-        else filtered.forEachIndexed { index, message ->
-            container.addView(createMessageCard(message), marginParams(top = if (index == 0) 8 else 12))
+
+        if (container.layoutTransition == null) {
+            container.layoutTransition = LayoutTransition().apply {
+                setDuration(220)
+                enableTransitionType(LayoutTransition.APPEARING)
+                enableTransitionType(LayoutTransition.DISAPPEARING)
+                enableTransitionType(LayoutTransition.CHANGE_APPEARING)
+                enableTransitionType(LayoutTransition.CHANGE_DISAPPEARING)
+            }
+        }
+
+        val sectionText = when {
+            selectedFilter != MessageFilter.ALL -> "${selectedFilter.title} · ${filtered.size}"
+            filtered.size == 1 -> "1 message"
+            else -> "${filtered.size} messages"
+        }
+        val section = (container.getChildAt(0) as? TextView)?.takeIf { it.tag == "inbox-section" }
+            ?: createSectionLabel(filtered.size).also {
+                it.tag = "inbox-section"
+                container.addView(it, 0, marginParams(top = 26, bottom = 4))
+            }
+        section.text = sectionText
+
+        val existing = container.childrenSnapshot()
+            .filter { it.tag is InboxItem }
+            .associateBy { (it.tag as InboxItem).address }
+
+        // Remove rows that disappeared from the latest snapshot. LayoutTransition
+        // animates the remaining rows into their new positions.
+        existing.filterKeys { address -> filtered.none { it.address == address } }
+            .values.forEach(container::removeView)
+
+        if (filtered.isEmpty()) {
+            container.childrenSnapshot().filter { it.tag is InboxItem || it.tag == "inbox-empty" }
+                .forEach(container::removeView)
+            if (container.childrenSnapshot().none { it.tag == "inbox-empty" }) {
+                container.addView(createEmptyState(inbox.isNotEmpty()).apply { tag = "inbox-empty" },
+                    1, marginParams(top = 12))
+            }
+            return
+        }
+
+        container.childrenSnapshot().filter { it.tag == "inbox-empty" }.forEach(container::removeView)
+
+        filtered.forEachIndexed { index, message ->
+            val oldView = existing[message.address]
+            val oldItem = oldView?.tag as? InboxItem
+            val row = if (oldView != null && oldItem == message) {
+                oldView
+            } else {
+                if (oldView != null) container.removeView(oldView)
+                createMessageCard(message).apply {
+                    alpha = 0f
+                    translationY = dp(8).toFloat()
+                }
+            }
+            val targetIndex = index + 1
+            if (row.parent === container) {
+                val currentIndex = container.indexOfChild(row)
+                if (currentIndex != targetIndex) {
+                    container.removeView(row)
+                    container.addView(row, targetIndex, marginParams(top = if (index == 0) 8 else 12))
+                } else {
+                    (row.layoutParams as? LinearLayout.LayoutParams)?.let {
+                        it.topMargin = dp(if (index == 0) 8 else 12)
+                        row.layoutParams = it
+                    }
+                }
+            } else {
+                container.addView(row, targetIndex, marginParams(top = if (index == 0) 8 else 12))
+                row.animate().alpha(1f).translationY(0f).setDuration(240)
+                    .setInterpolator(DecelerateInterpolator()).start()
+            }
         }
     }
+
+    private fun ViewGroup.childrenSnapshot(): List<View> =
+        (0 until childCount).map { getChildAt(it) }
 
     private fun createTopBar(): View = LinearLayout(this).apply {
         gravity = Gravity.CENTER_VERTICAL
@@ -502,6 +604,7 @@ class MainActivityActivity : Activity() {
     ).apply { letterSpacing = .05f }
 
     private fun createMessageCard(message: InboxItem): View = LinearLayout(this).apply {
+        tag = message
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.TOP
         setPadding(dp(14), dp(14), dp(14), dp(14))
