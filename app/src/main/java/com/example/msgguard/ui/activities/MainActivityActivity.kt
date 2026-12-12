@@ -37,7 +37,8 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.animation.ValueAnimator
-import android.animation.LayoutTransition
+import androidx.transition.AutoTransition
+import androidx.transition.TransitionManager
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import android.widget.EditText
@@ -448,15 +449,13 @@ class MainActivityActivity : Activity() {
             }
         }.sortedWith(compareByDescending<InboxItem> { isPinned(it.address) }.thenByDescending { it.receivedAt })
 
-        if (container.layoutTransition == null) {
-            container.layoutTransition = LayoutTransition().apply {
-                setDuration(220)
-                enableTransitionType(LayoutTransition.APPEARING)
-                enableTransitionType(LayoutTransition.DISAPPEARING)
-                enableTransitionType(LayoutTransition.CHANGE_APPEARING)
-                enableTransitionType(LayoutTransition.CHANGE_DISAPPEARING)
-            }
-        }
+        // Capture the current positions before changing the child list. ChangeBounds
+        // then moves surviving cards into the vacated space instead of leaving a gap.
+        container.layoutTransition = null
+        TransitionManager.beginDelayedTransition(container, AutoTransition().apply {
+            duration = 280L
+            interpolator = DecelerateInterpolator()
+        })
 
         val sectionText = when {
             selectedFilter != MessageFilter.ALL -> "${selectedFilter.title} · ${filtered.size}"
@@ -474,8 +473,7 @@ class MainActivityActivity : Activity() {
             .filter { it.tag is InboxItem }
             .associateBy { (it.tag as InboxItem).address }
 
-        // Remove rows that disappeared from the latest snapshot. LayoutTransition
-        // animates the remaining rows into their new positions.
+        // Remove rows that disappeared; the transition above animates survivors upward.
         existing.filterKeys { address -> filtered.none { it.address == address } }
             .values.forEach(container::removeView)
 
@@ -1209,6 +1207,19 @@ class MainActivityActivity : Activity() {
                     ).show()
                     showConversationFocus(message, target ?: return@launch)
                 } else {
+                    // The dust overlay has finished. Remove the hidden card from the
+                    // actual inbox hierarchy immediately so the next cards can slide
+                    // into its place while the fresh SMS snapshot is being loaded.
+                    val row = target
+                    val parent = row?.parent as? ViewGroup
+                    if (parent != null) {
+                        TransitionManager.beginDelayedTransition(parent, AutoTransition().apply {
+                            duration = 280L
+                            interpolator = DecelerateInterpolator()
+                        })
+                        parent.removeView(row)
+                    }
+                    cachedInbox = cachedInbox?.filterNot { it.address == message.address }
                     refreshInbox()
                 }
             }
