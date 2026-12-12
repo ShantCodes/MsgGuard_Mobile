@@ -900,7 +900,9 @@ class MainActivityActivity : Activity() {
                         val submenu = LinearLayout(this@MainActivityActivity).apply {
                             orientation = LinearLayout.VERTICAL
                             gravity = Gravity.CENTER
-                            addView(focusAction("‹  Back") { showSubmenu(null) }.apply {
+                            addView(focusAction(if (kind == "delete") "Cancel" else "‹  Back") {
+                                showSubmenu(null)
+                            }.apply {
                                 textSize = 13f
                                 setTextColor(palette.textSecondary)
                             })
