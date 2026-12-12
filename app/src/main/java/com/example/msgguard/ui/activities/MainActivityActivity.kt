@@ -1,6 +1,7 @@
 package com.example.msgguard.ui.activities
 
 import com.example.msgguard.R
+import com.example.msgguard.ui.animation.DustDeleteAnimator
 
 import android.Manifest
 import kotlinx.coroutines.Dispatchers
@@ -890,8 +891,9 @@ class MainActivityActivity : Activity() {
                             addView(focusAction("Classify") { showSubmenu("classify") },
                                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                             addView(focusAction("Delete") {
+                                val cardToDelete = focusedCard
                                 clearConversationFocus()
-                                confirmDeleteThread(item)
+                                confirmDeleteThread(item, cardToDelete)
                             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                             addView(focusAction("More  ⋯") { showSubmenu("more") },
                                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -1069,20 +1071,33 @@ class MainActivityActivity : Activity() {
         overlayLayer.visibility = View.INVISIBLE
     }
 
-    private fun confirmDeleteThread(message: InboxItem) {
+    private fun confirmDeleteThread(message: InboxItem, target: View?) {
         MaterialAlertDialogBuilder(this)
             .setTitle("Delete conversation")
             .setMessage("Delete all messages with ${message.title}?")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Delete") { _, _ ->
-                val removed = runCatching { SystemSmsStore(this).deleteThread(message.address) }.getOrDefault(false)
-                if (!removed) {
-                    Toast.makeText(this, "MsgGuard needs to be the default SMS app to delete messages.", Toast.LENGTH_LONG).show()
-                } else {
-                    // Invalidate the cached inbox before rendering so the deleted
-                    // conversation doesn't remain visible from the previous page.
-                    refreshInbox()
+                val deleteAfterAnimation: (restoreTarget: () -> Unit) -> Unit = { restoreTarget ->
+                    uiScope.launch {
+                        val removed = withContext(Dispatchers.IO) {
+                            runCatching { SystemSmsStore(this@MainActivityActivity).deleteThread(message.address) }
+                                .getOrDefault(false)
+                        }
+                        if (!removed) {
+                            restoreTarget()
+                            Toast.makeText(
+                                this@MainActivityActivity,
+                                "MsgGuard needs to be the default SMS app to delete messages.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        } else {
+                            // Refresh only after the dust effect completes.
+                            refreshInbox()
+                        }
+                    }
                 }
+                if (target != null) DustDeleteAnimator.play(target, deleteAfterAnimation)
+                else deleteAfterAnimation {}
             }
             .show()
     }

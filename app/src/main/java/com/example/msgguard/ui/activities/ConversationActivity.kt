@@ -45,6 +45,7 @@ import android.widget.TextView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import android.widget.Toast
+import com.example.msgguard.ui.animation.DustDeleteAnimator
 import com.example.msgguard.data.local.ContactDirectory
 import com.example.msgguard.data.local.ContactEntry
 import com.example.msgguard.data.local.SmsGateway
@@ -400,7 +401,7 @@ class ConversationActivity : Activity() {
             clearMessageSelection()
         })
         addView(toolbarAction("Delete") {
-            selectedMessage?.let(::confirmDelete)
+            selectedMessage?.let { message -> confirmDelete(message, selectedAnchor) }
             clearMessageSelection()
         })
     }
@@ -1873,21 +1874,33 @@ private inner class MessageAdapter :
         if (::selectionToolbar.isInitialized) selectionToolbar.visibility = View.GONE
     }
 
-    private fun confirmDelete(message: SmsRecord) {
+    private fun confirmDelete(message: SmsRecord, target: View?) {
         MaterialAlertDialogBuilder(this)
             .setTitle("Delete message")
             .setMessage("Delete this message?")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Delete") { _, _ ->
-                val removed = runCatching { SystemSmsStore(this).deleteMessage(message.id) }.getOrDefault(false)
-                if (!removed) {
-                    Toast.makeText(this, "MsgGuard needs to be the default SMS app to delete messages.", Toast.LENGTH_LONG).show()
-                } else {
-                    renderedRecipient = null
-                    loadedMessages.clear()
-                    stickToBottom = true
-                    refreshMessages()
+                val deleteAfterAnimation: (restoreTarget: () -> Unit) -> Unit = { restoreTarget ->
+                    uiScope.launch {
+                        val removed = withContext(Dispatchers.IO) {
+                            runCatching { SystemSmsStore(this@ConversationActivity).deleteMessage(message.id) }
+                                .getOrDefault(false)
+                        }
+                        if (!removed) {
+                            restoreTarget()
+                            Toast.makeText(
+                                this@ConversationActivity,
+                                "MsgGuard needs to be the default SMS app to delete messages.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        } else {
+                            loadedMessages.removeAll { it.id == message.id }
+                            messageAdapter.submitMessages(loadedMessages.toList())
+                        }
+                    }
                 }
+                if (target != null) DustDeleteAnimator.play(target, deleteAfterAnimation)
+                else deleteAfterAnimation {}
             }
             .show()
     }
