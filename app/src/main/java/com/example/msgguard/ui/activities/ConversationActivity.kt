@@ -401,9 +401,66 @@ class ConversationActivity : Activity() {
             clearMessageSelection()
         })
         addView(toolbarAction("Delete") {
-            selectedMessage?.let { message -> confirmDelete(message, selectedAnchor) }
-            clearMessageSelection()
+            if (selectedMessage != null) showMessageDeleteConfirmation()
         })
+    }
+
+    private fun showMessageDeleteConfirmation() {
+        selectionToolbar.removeAllViews()
+        selectionToolbar.addView(toolbarAction("Cancel") {
+            selectedMessage?.let {
+                selectionToolbar.removeAllViews()
+                selectionToolbar.addView(toolbarAction("Copy") {
+                    getSystemService(ClipboardManager::class.java)
+                        .setPrimaryClip(ClipData.newPlainText("SMS", it.body))
+                    Toast.makeText(this@ConversationActivity, "Message copied", Toast.LENGTH_SHORT).show()
+                    clearMessageSelection()
+                })
+                selectionToolbar.addView(toolbarAction("Delete") { showMessageDeleteConfirmation() })
+            }
+        })
+        selectionToolbar.addView(TextView(this).apply {
+            text = "Delete message"
+            textSize = 14f
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(dp(14), dp(9), dp(14), dp(9))
+            background = rounded(Color.rgb(211, 47, 47), 14)
+            setOnClickListener { selectedMessage?.let(::performMessageDelete) }
+        })
+        selectionToolbar.animate().cancel()
+        selectionToolbar.animate().scaleX(1.03f).scaleY(1.03f).setDuration(120)
+            .withEndAction {
+                selectionToolbar.animate().scaleX(1f).scaleY(1f).setDuration(120).start()
+            }.start()
+    }
+
+    private fun performMessageDelete(message: SmsRecord) {
+        val visualTarget = focusImage ?: selectedAnchor
+        val deleteAfterAnimation: (restoreTarget: () -> Unit) -> Unit = { restoreTarget ->
+            uiScope.launch {
+                val removed = withContext(Dispatchers.IO) {
+                    runCatching { SystemSmsStore(this@ConversationActivity).deleteMessage(message.id) }
+                        .getOrDefault(false)
+                }
+                if (!removed) {
+                    restoreTarget()
+                    Toast.makeText(
+                        this@ConversationActivity,
+                        "MsgGuard needs to be the default SMS app to delete messages.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    showMessageDeleteConfirmation()
+                } else {
+                    finishMessageFocus()
+                    loadedMessages.removeAll { it.id == message.id }
+                    messageAdapter.submitMessages(loadedMessages.toList())
+                }
+            }
+        }
+        if (visualTarget != null) DustDeleteAnimator.play(visualTarget, deleteAfterAnimation)
+        else deleteAfterAnimation {}
     }
 
     private fun toolbarAction(label: String, action: () -> Unit) =
@@ -1874,36 +1931,7 @@ private inner class MessageAdapter :
         if (::selectionToolbar.isInitialized) selectionToolbar.visibility = View.GONE
     }
 
-    private fun confirmDelete(message: SmsRecord, target: View?) {
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Delete message")
-            .setMessage("Delete this message?")
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Delete") { _, _ ->
-                val deleteAfterAnimation: (restoreTarget: () -> Unit) -> Unit = { restoreTarget ->
-                    uiScope.launch {
-                        val removed = withContext(Dispatchers.IO) {
-                            runCatching { SystemSmsStore(this@ConversationActivity).deleteMessage(message.id) }
-                                .getOrDefault(false)
-                        }
-                        if (!removed) {
-                            restoreTarget()
-                            Toast.makeText(
-                                this@ConversationActivity,
-                                "MsgGuard needs to be the default SMS app to delete messages.",
-                                Toast.LENGTH_LONG
-                            ).show()
-                        } else {
-                            loadedMessages.removeAll { it.id == message.id }
-                            messageAdapter.submitMessages(loadedMessages.toList())
-                        }
-                    }
-                }
-                if (target != null) DustDeleteAnimator.play(target, deleteAfterAnimation)
-                else deleteAfterAnimation {}
-            }
-            .show()
-    }
+
 
 
     private val linkPreviewCache = mutableMapOf<String, LinkPreviewData?>()
