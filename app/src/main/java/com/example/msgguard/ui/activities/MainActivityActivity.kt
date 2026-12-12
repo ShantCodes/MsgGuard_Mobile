@@ -428,6 +428,11 @@ class MainActivityActivity : Activity() {
 
 
     private fun refreshVisibleInbox() {
+        if (searchQuery.isNotBlank()) {
+            mainHandler.removeCallbacks(searchRunnable)
+            mainHandler.post(searchRunnable)
+            return
+        }
         val container = findInboxContent()
         val inbox = cachedInbox ?: return
         if (container != null) populateInbox(container, inbox) else renderInbox()
