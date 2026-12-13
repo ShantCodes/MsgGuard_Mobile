@@ -15,7 +15,7 @@
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
     <application
         android:allowBackup="true"
-        android:icon="@drawable/app_icon"
+        android:icon="@drawable/app_icon_ai"
         android:label="MsgGuard"
         android:theme="@style/Theme.MsgGuard">
 
@@ -52,10 +52,6 @@
             android:exported="true"
             android:launchMode="singleTop">
             <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-            <intent-filter>
                 <action android:name="android.intent.action.SENDTO" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="sms" />
@@ -64,6 +60,32 @@
                 <data android:scheme="mmsto" />
             </intent-filter>
         </activity>
+
+        <activity-alias
+            android:name=".ui.activities.LauncherAi"
+            android:targetActivity=".ui.activities.MainActivityActivity"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@drawable/app_icon_ai"
+            android:label="MsgGuard">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".ui.activities.LauncherOriginal"
+            android:targetActivity=".ui.activities.MainActivityActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/app_icon"
+            android:label="MsgGuard">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <activity
             android:name=".ui.activities.SettingsActivity"

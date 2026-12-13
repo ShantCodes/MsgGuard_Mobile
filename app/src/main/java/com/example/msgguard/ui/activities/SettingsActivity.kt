@@ -2,6 +2,7 @@ package com.example.msgguard.ui.activities
 
 import android.Manifest
 import android.content.Context
+import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
@@ -69,6 +70,7 @@ class SettingsActivity : AppCompatActivity() {
 
         content.addView(text("Appearance", 18f, palette.text, Typeface.BOLD), params(top = 24, bottom = 10))
         content.addView(appearanceCard())
+        content.addView(iconCard(), params(top = 14))
 
         content.addView(text("Message management", 18f, palette.text, Typeface.BOLD), params(top = 28, bottom = 10))
         content.addView(classificationCard())
@@ -113,6 +115,52 @@ class SettingsActivity : AppCompatActivity() {
                 })
             }
         })
+    }
+
+    private fun iconCard(): View = card().apply {
+        addView(text("App icon", 16f, palette.text, Typeface.BOLD))
+        addView(text("Choose which icon appears on your home screen.", 13f, palette.secondary), params(top = 4, bottom = 14))
+        val aiSelected = isAiLauncherEnabled()
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            listOf("AI icon" to true, "Classic icon" to false).forEachIndexed { index, option ->
+                addView(text(option.first, 13f, if (aiSelected == option.second) Color.WHITE else palette.text, Typeface.BOLD).apply {
+                    gravity = Gravity.CENTER
+                    background = rounded(if (aiSelected == option.second) palette.accent else palette.surfaceVariant, 14)
+                    setPadding(dp(8), dp(12), dp(8), dp(12))
+                    setOnClickListener {
+                        setLauncherIcon(option.second)
+                        renderPage()
+                    }
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (index > 0) marginStart = dp(8)
+                })
+            }
+        })
+    }
+
+    private fun isAiLauncherEnabled(): Boolean {
+        val component = ComponentName(this, "$packageName.ui.activities.LauncherAi")
+        return packageManager.getComponentEnabledSetting(component) != PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+    }
+
+    private fun setLauncherIcon(useAi: Boolean) {
+        val aiComponent = ComponentName(this, "$packageName.ui.activities.LauncherAi")
+        val originalComponent = ComponentName(this, "$packageName.ui.activities.LauncherOriginal")
+        val selected = if (useAi) aiComponent else originalComponent
+        val other = if (useAi) originalComponent else aiComponent
+
+        packageManager.setComponentEnabledSetting(
+            selected,
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+            PackageManager.DONT_KILL_APP
+        )
+        packageManager.setComponentEnabledSetting(
+            other,
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+            PackageManager.DONT_KILL_APP
+        )
+        Toast.makeText(this, "App icon updated. Your launcher may take a moment to refresh.", Toast.LENGTH_LONG).show()
     }
 
     private fun classificationCard(): View = card().apply {
