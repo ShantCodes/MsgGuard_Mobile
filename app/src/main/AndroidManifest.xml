@@ -14,6 +14,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
     <application
+        android:supportsRtl="true"
+        android:localeConfig="@xml/locales_config"
         android:allowBackup="true"
         android:icon="@drawable/app_icon_ai"
         android:label="MsgGuard"

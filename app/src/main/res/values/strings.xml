@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="language_title">App language</string>
+    <string name="language_description">Choose the language used by MsgGuard.</string>
+    <string name="language_english">English</string>
+    <string name="language_persian">فارسی</string>
+    <string name="language_armenian">Հայերեն</string>
+    <string name="settings_title">Settings</string>
+    <string name="appearance">Appearance</string>
+    <string name="message_management">Message management</string>
+    <string name="default_sms_status">MsgGuard is your default SMS app</string>
+    <string name="default_sms_setup">Set MsgGuard as your default SMS app to manage and delete messages</string>
+    <string name="theme_title">Theme</string>
+    <string name="theme_description">Choose a theme or follow your phone\'s appearance.</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="app_icon_title">App icon</string>
+    <string name="app_icon_description">Choose which icon appears on your home screen.</string>
+    <string name="ai_icon">AI icon</string>
+    <string name="classic_icon">Classic icon</string>
+    <string name="app_icon_updated">App icon updated. Your launcher may take a moment to refresh.</string>
+    <string name="classify_all_title">Classify all messages with AI</string>
+    <string name="classify_all_description">Check every incoming SMS on this device using MsgGuard\'s on-device AI. This runs in the background, and progress stays visible in your notifications.</string>
+    <string name="start_classification">Start classification</string>
+    <string name="allow_sms_access">Allow SMS access in Android app permissions first.</string>
+    <string name="preparing_messages">Preparing messages…</string>
+    <string name="delete_all_ads_title">Delete all detected ad messages</string>
+    <string name="delete_all_ads_description">Run AI classification first, then permanently remove every SMS classified as an advertisement. Deleted messages cannot be recovered.</string>
+    <string name="delete_ads_action">Delete ad messages</string>
+    <string name="delete_ads_confirmation">Are you sure you want to permanently delete all ad messages? This cannot be undone.</string>
+    <string name="no">No</string>
+    <string name="yes_delete">Yes, delete</string>
+    <string name="default_sms_required">Set MsgGuard as the default SMS app first.</string>
+    <string name="preparing_ad_messages">Preparing ad messages…</string>
+    <string name="waiting_to_start">Waiting to start…</string>
+    <string name="classification_failed">Classification failed. You can try again.</string>
+    <string name="classification_cancelled">Classification cancelled.</string>
+    <string name="waiting_to_delete">Waiting to delete…</string>
+    <string name="deletion_failed">Deletion failed. Check that MsgGuard is the default SMS app.</string>
+    <string name="deletion_cancelled">Deletion cancelled.</string>
+</resources>

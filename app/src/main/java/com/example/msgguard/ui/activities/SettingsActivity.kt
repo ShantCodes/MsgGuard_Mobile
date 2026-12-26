@@ -19,6 +19,8 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.os.LocaleListCompat
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
@@ -63,21 +65,22 @@ class SettingsActivity : AppCompatActivity() {
                 setTextColor(palette.text)
                 setOnClickListener { finish() }
             }, LinearLayout.LayoutParams(dp(42), dp(48)))
-            addView(text("Settings", 28f, palette.text, Typeface.BOLD).apply {
+            addView(text(getString(com.example.msgguard.R.string.settings_title), 28f, palette.text, Typeface.BOLD).apply {
                 setPadding(dp(8), 0, 0, 0)
             })
         })
 
-        content.addView(text("Appearance", 18f, palette.text, Typeface.BOLD), params(top = 24, bottom = 10))
+        content.addView(text(getString(com.example.msgguard.R.string.appearance), 18f, palette.text, Typeface.BOLD), params(top = 24, bottom = 10))
         content.addView(appearanceCard())
+        content.addView(languageCard(), params(top = 14))
         content.addView(iconCard(), params(top = 14))
 
-        content.addView(text("Message management", 18f, palette.text, Typeface.BOLD), params(top = 28, bottom = 10))
+        content.addView(text(getString(com.example.msgguard.R.string.message_management), 18f, palette.text, Typeface.BOLD), params(top = 28, bottom = 10))
         content.addView(classificationCard())
         content.addView(deleteAdsCard(), params(top = 14))
 
         content.addView(text(
-            if (isDefaultSmsApp()) "MsgGuard is your default SMS app" else "Set MsgGuard as your default SMS app to manage and delete messages",
+            if (isDefaultSmsApp()) getString(com.example.msgguard.R.string.default_sms_status) else getString(com.example.msgguard.R.string.default_sms_setup),
             13f, palette.secondary
         ).apply {
             gravity = Gravity.CENTER
@@ -95,12 +98,12 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun appearanceCard(): View = card().apply {
-        addView(text("Theme", 16f, palette.text, Typeface.BOLD))
-        addView(text("Choose a theme or follow your phone's appearance.", 13f, palette.secondary), params(top = 4, bottom = 14))
+        addView(text(getString(com.example.msgguard.R.string.theme_title), 16f, palette.text, Typeface.BOLD))
+        addView(text(getString(com.example.msgguard.R.string.theme_description), 13f, palette.secondary), params(top = 4, bottom = 14))
         val selected = getThemeMode()
         addView(LinearLayout(this@SettingsActivity).apply {
             orientation = LinearLayout.HORIZONTAL
-            listOf("system" to "System", "light" to "Light", "dark" to "Dark").forEachIndexed { index, item ->
+            listOf("system" to getString(com.example.msgguard.R.string.theme_system), "light" to getString(com.example.msgguard.R.string.theme_light), "dark" to getString(com.example.msgguard.R.string.theme_dark)).forEachIndexed { index, item ->
                 addView(text(item.second, 13f, if (selected == item.first) Color.WHITE else palette.text, Typeface.BOLD).apply {
                     gravity = Gravity.CENTER
                     background = rounded(if (selected == item.first) palette.accent else palette.surfaceVariant, 14)
@@ -117,13 +120,54 @@ class SettingsActivity : AppCompatActivity() {
         })
     }
 
+    
+    private fun languageCard(): View = card().apply {
+        addView(text(getString(com.example.msgguard.R.string.language_title), 16f, palette.text, Typeface.BOLD))
+        addView(text(getString(com.example.msgguard.R.string.language_description), 13f, palette.secondary), params(top = 4, bottom = 14))
+
+        val current = AppCompatDelegate.getApplicationLocales().toLanguageTags()
+            .substringBefore("-").ifBlank { "en" }
+        val options = listOf(
+            "en" to getString(com.example.msgguard.R.string.language_english),
+            "fa" to getString(com.example.msgguard.R.string.language_persian),
+            "hy" to getString(com.example.msgguard.R.string.language_armenian)
+        )
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            options.forEach { (code, label) ->
+                addView(text(
+                    (if (current == code) "✓  " else "") + label,
+                    14f,
+                    if (current == code) palette.accent else palette.text,
+                    if (current == code) Typeface.BOLD else Typeface.NORMAL
+                ).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(12), dp(12), dp(12), dp(12))
+                    background = rounded(
+                        if (current == code) palette.surfaceVariant else palette.surface,
+                        12,
+                        if (current == code) palette.accent else palette.outline
+                    )
+                    setOnClickListener {
+                        if (current != code) {
+                            AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(code))
+                        }
+                    }
+                }, LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { if (code != "en") topMargin = dp(8) })
+            }
+        })
+    }
+
     private fun iconCard(): View = card().apply {
-        addView(text("App icon", 16f, palette.text, Typeface.BOLD))
-        addView(text("Choose which icon appears on your home screen.", 13f, palette.secondary), params(top = 4, bottom = 14))
+        addView(text(getString(com.example.msgguard.R.string.app_icon_title), 16f, palette.text, Typeface.BOLD))
+        addView(text(getString(com.example.msgguard.R.string.app_icon_description), 13f, palette.secondary), params(top = 4, bottom = 14))
         val aiSelected = isAiLauncherEnabled()
         addView(LinearLayout(this@SettingsActivity).apply {
             orientation = LinearLayout.HORIZONTAL
-            listOf("AI icon" to true, "Classic icon" to false).forEachIndexed { index, option ->
+            listOf(getString(com.example.msgguard.R.string.ai_icon) to true, getString(com.example.msgguard.R.string.classic_icon) to false).forEachIndexed { index, option ->
                 addView(text(option.first, 13f, if (aiSelected == option.second) Color.WHITE else palette.text, Typeface.BOLD).apply {
                     gravity = Gravity.CENTER
                     background = rounded(if (aiSelected == option.second) palette.accent else palette.surfaceVariant, 14)
@@ -160,18 +204,18 @@ class SettingsActivity : AppCompatActivity() {
             PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
             PackageManager.DONT_KILL_APP
         )
-        Toast.makeText(this, "App icon updated. Your launcher may take a moment to refresh.", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, getString(com.example.msgguard.R.string.app_icon_updated), Toast.LENGTH_LONG).show()
     }
 
     private fun classificationCard(): View = card().apply {
-        addView(text("Classify all messages with AI", 16f, palette.text, Typeface.BOLD))
+        addView(text(getString(com.example.msgguard.R.string.classify_all_title), 16f, palette.text, Typeface.BOLD))
         addView(text(
-            "Check every incoming SMS on this device using MsgGuard's on-device AI. This runs in the background, and progress stays visible in your notifications.",
+            getString(com.example.msgguard.R.string.classify_all_description),
             13f, palette.secondary
         ), params(top = 5, bottom = 14))
-        addView(actionText("Start classification") {
+        addView(actionText(getString(com.example.msgguard.R.string.start_classification)) {
             if (checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) {
-                Toast.makeText(this@SettingsActivity, "Allow SMS access in Android app permissions first.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this@SettingsActivity, getString(com.example.msgguard.R.string.allow_sms_access), Toast.LENGTH_LONG).show()
                 return@actionText
             }
             val request = OneTimeWorkRequestBuilder<FullClassificationWorker>().build()
@@ -182,7 +226,7 @@ class SettingsActivity : AppCompatActivity() {
             )
             classificationProgress.visibility = View.VISIBLE
             classificationStatus.visibility = View.VISIBLE
-            classificationStatus.text = "Preparing messages…"
+            classificationStatus.text = getString(com.example.msgguard.R.string.preparing_messages)
         })
         classificationProgress = ProgressBar(this@SettingsActivity, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
@@ -195,12 +239,12 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun deleteAdsCard(): View = card().apply {
-        addView(text("Delete all detected ad messages", 16f, palette.text, Typeface.BOLD))
+        addView(text(getString(com.example.msgguard.R.string.delete_all_ads_title), 16f, palette.text, Typeface.BOLD))
         addView(text(
-            "Run AI classification first, then permanently remove every SMS classified as an advertisement. Deleted messages cannot be recovered.",
+            getString(com.example.msgguard.R.string.delete_all_ads_description),
             13f, palette.secondary
         ), params(top = 5, bottom = 14))
-        deleteButton = actionText("Delete ad messages") {
+        deleteButton = actionText(getString(com.example.msgguard.R.string.delete_ads_action)) {
             deleteConfirmation.visibility = View.VISIBLE
         }
         addView(deleteButton)
@@ -209,14 +253,14 @@ class SettingsActivity : AppCompatActivity() {
             visibility = View.GONE
             background = rounded(palette.warningSurface, 14, palette.warning)
             setPadding(dp(12), dp(12), dp(12), dp(12))
-            addView(text("Are you sure you want to permanently delete all ad messages? This cannot be undone.", 14f, palette.text, Typeface.BOLD))
+            addView(text(getString(com.example.msgguard.R.string.delete_ads_confirmation), 14f, palette.text, Typeface.BOLD))
             addView(LinearLayout(this@SettingsActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.END
-                addView(actionText("No") { deleteConfirmation.visibility = View.GONE }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(8) })
-                addView(actionText("Yes, delete") {
+                addView(actionText(getString(com.example.msgguard.R.string.no)) { deleteConfirmation.visibility = View.GONE }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(8) })
+                addView(actionText(getString(com.example.msgguard.R.string.yes_delete)) {
                     if (!isDefaultSmsApp()) {
-                        deleteStatus.text = "Set MsgGuard as the default SMS app first."
+                        deleteStatus.text = getString(com.example.msgguard.R.string.default_sms_required)
                         deleteStatus.visibility = View.VISIBLE
                     } else {
                         deleteConfirmation.visibility = View.GONE
@@ -228,7 +272,7 @@ class SettingsActivity : AppCompatActivity() {
                         )
                         deleteProgress.visibility = View.VISIBLE
                         deleteStatus.visibility = View.VISIBLE
-                        deleteStatus.text = "Preparing ad messages…"
+                        deleteStatus.text = getString(com.example.msgguard.R.string.preparing_ad_messages)
                     }
                 }, LinearLayout.LayoutParams(0, dp(42), 1f))
             }, params(top = 10))
@@ -256,11 +300,11 @@ class SettingsActivity : AppCompatActivity() {
             classificationStatus.visibility = View.VISIBLE
             classificationProgress.progress = percent
             classificationStatus.text = when (info.state) {
-                WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> "Waiting to start…"
+                WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> getString(com.example.msgguard.R.string.waiting_to_start)
                 WorkInfo.State.RUNNING -> "$processed of $total incoming messages classified ($percent%)"
                 WorkInfo.State.SUCCEEDED -> "Completed: $processed of $total incoming messages classified."
-                WorkInfo.State.FAILED -> "Classification failed. You can try again."
-                WorkInfo.State.CANCELLED -> "Classification cancelled."
+                WorkInfo.State.FAILED -> getString(com.example.msgguard.R.string.classification_failed)
+                WorkInfo.State.CANCELLED -> getString(com.example.msgguard.R.string.classification_cancelled)
             }
         }
 
@@ -274,11 +318,11 @@ class SettingsActivity : AppCompatActivity() {
             deleteStatus.visibility = View.VISIBLE
             deleteProgress.progress = percent
             deleteStatus.text = when (info.state) {
-                WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> "Waiting to delete…"
+                WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> getString(com.example.msgguard.R.string.waiting_to_delete)
                 WorkInfo.State.RUNNING -> "$deleted of $total ad messages deleted ($percent%)"
                 WorkInfo.State.SUCCEEDED -> "Finished: $deleted of $total ad messages deleted."
-                WorkInfo.State.FAILED -> "Deletion failed. Check that MsgGuard is the default SMS app."
-                WorkInfo.State.CANCELLED -> "Deletion cancelled."
+                WorkInfo.State.FAILED -> getString(com.example.msgguard.R.string.deletion_failed)
+                WorkInfo.State.CANCELLED -> getString(com.example.msgguard.R.string.deletion_cancelled)
             }
         }
     }
