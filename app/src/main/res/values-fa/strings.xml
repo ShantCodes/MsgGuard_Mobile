@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="language_title">زبان برنامه</string>
+    <string name="language_description">زبان مورد استفاده در مس‌گارد را انتخاب کنید.</string>
+    <string name="language_english">انگلیسی</string>
+    <string name="language_persian">فارسی</string>
+    <string name="language_armenian">ارمنی</string>
+</resources>
