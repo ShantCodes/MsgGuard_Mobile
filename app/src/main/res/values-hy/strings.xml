@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="language_title">Հավելվածի լեզուն</string>
+    <string name="language_description">Ընտրեք MsgGuard-ի լեզուն։</string>
+    <string name="language_english">Անգլերեն</string>
+    <string name="language_persian">Պարսկերեն</string>
+    <string name="language_armenian">Հայերեն</string>
+</resources>
