@@ -19,6 +19,8 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.os.LocaleListCompat
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
@@ -70,6 +72,7 @@ class SettingsActivity : AppCompatActivity() {
 
         content.addView(text("Appearance", 18f, palette.text, Typeface.BOLD), params(top = 24, bottom = 10))
         content.addView(appearanceCard())
+        content.addView(languageCard(), params(top = 14))
         content.addView(iconCard(), params(top = 14))
 
         content.addView(text("Message management", 18f, palette.text, Typeface.BOLD), params(top = 28, bottom = 10))
@@ -113,6 +116,47 @@ class SettingsActivity : AppCompatActivity() {
                 }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                     if (index > 0) marginStart = dp(8)
                 })
+            }
+        })
+    }
+
+    
+    private fun languageCard(): View = card().apply {
+        addView(text(getString(com.example.msgguard.R.string.language_title), 16f, palette.text, Typeface.BOLD))
+        addView(text(getString(com.example.msgguard.R.string.language_description), 13f, palette.secondary), params(top = 4, bottom = 14))
+
+        val current = AppCompatDelegate.getApplicationLocales().toLanguageTags()
+            .substringBefore("-").ifBlank { "en" }
+        val options = listOf(
+            "en" to getString(com.example.msgguard.R.string.language_english),
+            "fa" to getString(com.example.msgguard.R.string.language_persian),
+            "hy" to getString(com.example.msgguard.R.string.language_armenian)
+        )
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            options.forEach { (code, label) ->
+                addView(text(
+                    (if (current == code) "✓  " else "") + label,
+                    14f,
+                    if (current == code) palette.accent else palette.text,
+                    if (current == code) Typeface.BOLD else Typeface.NORMAL
+                ).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(12), dp(12), dp(12), dp(12))
+                    background = rounded(
+                        if (current == code) palette.surfaceVariant else palette.surface,
+                        12,
+                        if (current == code) palette.accent else palette.outline
+                    )
+                    setOnClickListener {
+                        if (current != code) {
+                            AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(code))
+                        }
+                    }
+                }, LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { if (code != "en") topMargin = dp(8) })
             }
         })
     }
