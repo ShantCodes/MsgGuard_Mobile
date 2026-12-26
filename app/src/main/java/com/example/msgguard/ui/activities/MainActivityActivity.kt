@@ -12,7 +12,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import android.view.ViewTreeObserver
 
-import android.app.Activity
+import androidx.appcompat.app.AppCompatActivity
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -73,7 +73,7 @@ import java.text.DateFormat
 import java.util.Calendar
 
 /** A private inbox for SMS messages that have been checked on this device. */
-class MainActivityActivity : Activity() {
+class MainActivityActivity : AppCompatActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
