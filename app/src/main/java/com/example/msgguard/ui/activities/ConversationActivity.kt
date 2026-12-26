@@ -2,7 +2,7 @@ package com.example.msgguard.ui.activities
 
 import com.example.msgguard.R
 
-import android.app.Activity
+import androidx.appcompat.app.AppCompatActivity
 import android.animation.Animator
 import android.animation.ValueAnimator
 import android.content.BroadcastReceiver
@@ -167,7 +167,7 @@ private class LaughingHaBurstView(context: Context) : View(context) {
 }
 
 /** Thread detail and compose screen, styled to match the MsgGuard inbox. */
-class ConversationActivity : Activity() {
+class ConversationActivity : AppCompatActivity() {
     private var recipient: String = ""
     private lateinit var titleView: TextView
     private lateinit var headerView: LinearLayout
